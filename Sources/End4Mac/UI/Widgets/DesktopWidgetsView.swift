@@ -131,33 +131,46 @@ enum DesktopWidgetID: String, CaseIterable, Identifiable {
 }
 
 /// Hosts one desktop widget inside its own borderless panel. While positions
-/// are unlocked (Free mode) a small grip appears at its top-right; dragging the
-/// grip or the widget's background moves just that widget.
+/// are unlocked (Free mode) pressing anywhere on the widget and dragging moves
+/// just that widget — no grip or handle needed. Buttons still click normally;
+/// only a real drag moves the panel. The position is saved when the drag ends.
 struct DesktopWidgetPanelView: View {
     @Bindable var state = ShellState.shared
     var monitor = SystemMonitor.shared
     let id: DesktopWidgetID
     @State private var now = Date()
-    @State private var hovering = false
+    @State private var panelWindow: NSWindow?
+    @State private var dragStartOrigin: CGPoint?
     private let clockTimer = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
 
     var body: some View {
         let theme = state.theme
         content(theme: theme)
             .frame(width: id.designSize.width, height: id.designSize.height, alignment: .topLeading)
-            .overlay(alignment: .topTrailing) {
-                if !state.lockWidgetPositions {
-                    WidgetDragHandle()
-                        .frame(width: 36, height: 22)
-                        .opacity(hovering ? 0.95 : 0.5)
-                        .padding(.top, 6)
-                        .padding(.trailing, 6)
-                        .animation(.easeInOut(duration: 0.15), value: hovering)
-                        .help("Drag to move \(id.title)")
-                }
-            }
-            .onHover { hovering = $0 }
+            .contentShape(Rectangle())
+            .background(WidgetWindowReader { window in
+                if panelWindow !== window { panelWindow = window }
+            })
+            .highPriorityGesture(widgetDragGesture, including: state.lockWidgetPositions ? .none : .all)
             .onReceive(clockTimer) { now = $0 }
+    }
+
+    /// Dragging anywhere on an unlocked widget moves its panel by the drag
+    /// distance. `minimumDistance` keeps ordinary clicks on buttons working.
+    private var widgetDragGesture: some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .global)
+            .onChanged { value in
+                guard !state.lockWidgetPositions, let panelWindow else { return }
+                if dragStartOrigin == nil { dragStartOrigin = panelWindow.frame.origin }
+                guard let origin = dragStartOrigin else { return }
+                panelWindow.setFrameOrigin(CGPoint(
+                    x: origin.x + value.translation.width,
+                    y: origin.y - value.translation.height
+                ))
+            }
+            .onEnded { _ in
+                dragStartOrigin = nil
+            }
     }
 
     @ViewBuilder
@@ -221,35 +234,37 @@ struct ScaledWidgetPanel: View {
     }
 }
 
-/// Small grip that appears on hover at the top-right of each widget column.
-/// Dragging it moves the column's desktop panel; the position is saved.
-private struct WidgetDragHandle: View {
-    var body: some View {
-        ZStack {
-            Capsule(style: .continuous)
-                .fill(Color.black.opacity(0.32))
-            Capsule(style: .continuous)
-                .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.8)
-            Image(systemName: "line.3.horizontal")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Color.white.opacity(0.9))
-            WindowDragNSView()
+/// Hands the SwiftUI view its hosting `NSWindow` so a drag inside the widget
+/// can move the panel that holds it.
+private struct WidgetWindowReader: NSViewRepresentable {
+    let onWindow: (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> ReaderView {
+        ReaderView()
+    }
+
+    func updateNSView(_ nsView: ReaderView, context: Context) {
+        nsView.onWindow = onWindow
+        nsView.resolve()
+    }
+
+    final class ReaderView: NSView {
+        var onWindow: ((NSWindow) -> Void)?
+        private weak var reported: NSWindow?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            resolve()
         }
-        .help("Drag to move this widget column")
-    }
-}
 
-private struct WindowDragNSView: NSViewRepresentable {
-    func makeNSView(context: Context) -> DragView {
-        DragView()
-    }
-
-    func updateNSView(_ nsView: DragView, context: Context) {}
-
-    final class DragView: NSView {
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        override func mouseDown(with event: NSEvent) {
-            window?.performDrag(with: event)
+        func resolve() {
+            guard let window, window !== reported else { return }
+            reported = window
+            let callback = onWindow
+            let resolved = window
+            DispatchQueue.main.async {
+                callback?(resolved)
+            }
         }
     }
 }

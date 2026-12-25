@@ -65,7 +65,7 @@ final class ShellWindowManager {
             let origin = initialOrigin(for: id, size: size, screen: screen, scale: scale)
             let panel = makePanel(frame: NSRect(origin: origin, size: size), level: widgetLevel)
             panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
-            panel.isMovableByWindowBackground = !ShellState.shared.lockWidgetPositions
+            panel.isMovableByWindowBackground = false
             panel.contentView = NSHostingView(rootView: ScaledWidgetPanel(id: id, scale: scale))
             widgetPanels[id] = panel
 
@@ -104,7 +104,7 @@ final class ShellWindowManager {
         for id in DesktopWidgetID.allCases {
             guard let panel = widgetPanels[id] else { continue }
             if state.enabledWidgets.contains(id.widgetKind) {
-                panel.isMovableByWindowBackground = !state.lockWidgetPositions
+                panel.isMovableByWindowBackground = false
                 panel.orderFrontRegardless()
             } else {
                 panel.orderOut(nil)

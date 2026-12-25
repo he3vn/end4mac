@@ -470,7 +470,8 @@ struct TopBarView: View {
 
     private var workspaceItem: some View {
         Button {
-            if !state.isArrangingBar { quick.openMissionControl() }
+            guard !state.isArrangingBar else { return }
+            openPopup(.workspaces)
         } label: {
             VStack(alignment: .leading, spacing: -1) {
                 Text("Desktop")
@@ -483,7 +484,25 @@ struct TopBarView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Mission Control")
+        .barPopupAnchor(.workspaces)
+        .contextMenu {
+            ForEach(spaces.workspaces) { workspace in
+                Button {
+                    if !workspace.isActive { _ = spaces.switchTo(index: workspace.number) }
+                } label: {
+                    Text(workspace.isActive ? "Workspace \(workspace.number)  ✓" : "Workspace \(workspace.number)")
+                }
+                .disabled(workspace.isActive)
+            }
+            Divider()
+            Button("Refresh Workspaces") {
+                spaces.refreshDetails()
+            }
+            Button("Open Mission Control…") {
+                quick.openMissionControl()
+            }
+        }
+        .help("Workspaces • click to switch Desktops, right-click for the list")
     }
 
     private var weatherItem: some View {

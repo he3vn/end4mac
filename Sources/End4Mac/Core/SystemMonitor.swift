@@ -1,0 +1,463 @@
+import AppKit
+import CoreGraphics
+import Foundation
+import IOKit.ps
+
+struct DockAppItem: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let bundleIdentifier: String
+    let icon: NSImage
+    let isRunning: Bool
+    let isActive: Bool
+}
+
+@MainActor
+@Observable
+final class SystemMonitor {
+    static let shared = SystemMonitor()
+
+    var cpuPercent: Int = 0
+    var ramPercent: Int = 0
+    var batteryPercent: Int = 0
+    var hasBattery: Bool = true
+    var isCharging: Bool = false
+
+    // Real weather (CoreLocation / IP fallback + Open-Meteo).
+    var hasWeather: Bool = false
+    var temperatureC: Int = 0
+    var weatherCondition: String = "—"
+    var city: String = ""
+    var humidity: Int = 0
+    var cloudCover: Int = 0
+    var windSpeed: Double = 0
+    var visibilityKm: Double = 0
+    var sunrise: String = "--"
+    var sunset: String = "--"
+    var weatherSymbol: String = "cloud.sun.fill"
+    var weatherQuip: String = "a bit cloudy today"
+
+    var username: String = NSUserName()
+    var hostname: String = ProcessInfo.processInfo.hostName.replacingOccurrences(of: ".local", with: "")
+    var uptimeText: String = "Up • 0m"
+    var macOSVersion: String = "macOS \(ProcessInfo.processInfo.operatingSystemVersion.majorVersion)"
+
+    var dockApps: [DockAppItem] = []
+    var hiddenDockBundles: Set<String> = []
+
+    // Real now-playing via MediaRemote.
+    var mediaTitle: String = ""
+    var mediaArtist: String = ""
+    var hasMedia: Bool = false
+    var isMediaPlaying: Bool = false
+    var mediaApp: String = ""
+    var mediaAlbum: String = ""
+    var mediaElapsed: Double = 0
+    var mediaDuration: Double = 0
+    var mediaUpdatedAt: Date = Date()
+    @ObservationIgnored var mediaArtworkData: Data?
+    var mediaArtwork: NSImage?
+
+    var volumePercent: Int = 0
+    var isMuted: Bool = false
+    var micMuted: Bool = false
+
+    /// Battery runtime estimates (minutes), from IOKit. Zero when unavailable.
+    var batteryMinutesToEmpty: Int = 0
+    var batteryMinutesToFull: Int = 0
+    var batteryOnAC: Bool = false
+    var batteryCondition: String = "Normal"
+
+    private var statsTimer: Timer?
+    private var mediaTimer: Timer?
+    private var prevCPUInfo: host_cpu_load_info?
+    private var iconCache: [String: NSImage] = [:]
+    private var isFetchingMedia = false
+    private var mediaRequestGeneration = 0
+
+    private init() {
+        refreshResources()
+        refreshVolume()
+        refreshDockApps()
+        observeWorkspace()
+        startTimers()
+
+        WeatherService.shared.onUpdate = { [weak self] snapshot in
+            self?.applyWeather(snapshot)
+        }
+        WeatherService.shared.start()
+    }
+
+    var cityDisplay: String {
+        city.isEmpty ? "Locating…" : city
+    }
+
+    var temperatureText: String {
+        hasWeather ? "\(temperatureC)°C" : "--°C"
+    }
+
+    var weatherSymbolName: String {
+        hasWeather ? weatherSymbol : "cloud.sun.fill"
+    }
+
+    var usernameAtHost: String {
+        "\(username)@\(hostname)"
+    }
+
+    private func applyWeather(_ snapshot: WeatherSnapshot) {
+        city = snapshot.city
+        temperatureC = Int(snapshot.temperatureC.rounded())
+        weatherCondition = snapshot.condition
+        humidity = snapshot.humidity
+        cloudCover = snapshot.cloudCover
+        windSpeed = snapshot.windSpeedMs
+        visibilityKm = snapshot.visibilityKm
+        sunrise = snapshot.sunrise
+        sunset = snapshot.sunset
+        weatherSymbol = WeatherService.symbol(for: snapshot.weatherCode, isDay: snapshot.isDay)
+        weatherQuip = snapshot.quip
+        hasWeather = true
+    }
+
+    private func startTimers() {
+        // CPU/RAM/battery/uptime/volume are cheap Mach + CoreAudio calls.
+        statsTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshResources()
+                self?.refreshVolume()
+                QuickSystem.shared.refresh()
+            }
+        }
+        // MediaRemote callbacks update live as playback changes.
+        mediaTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshNowPlaying()
+            }
+        }
+        refreshNowPlaying()
+    }
+
+    private func observeWorkspace() {
+        let nc = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification,
+                     NSWorkspace.didTerminateApplicationNotification,
+                     NSWorkspace.didActivateApplicationNotification] {
+            nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.refreshDockApps() }
+            }
+        }
+    }
+
+    func refreshAll() {
+        refreshResources()
+        refreshDockApps()
+        refreshNowPlaying()
+    }
+
+    func refreshResources() {
+        cpuPercent = readCPUUsage()
+        ramPercent = readRAMUsage()
+        let battery = readBattery()
+        batteryPercent = battery.percent
+        isCharging = battery.charging
+        hasBattery = battery.hasBattery
+        batteryMinutesToEmpty = battery.toEmpty
+        batteryMinutesToFull = battery.toFull
+        batteryOnAC = battery.onAC
+        batteryCondition = battery.condition
+
+        let upSeconds = Int(ProcessInfo.processInfo.systemUptime)
+        let hours = upSeconds / 3600
+        let mins = (upSeconds % 3600) / 60
+        if hours > 0 {
+            uptimeText = "Up • \(hours)h \(mins)m"
+        } else {
+            uptimeText = "Up • \(mins)m"
+        }
+    }
+
+    func refreshVolume() {
+        let output = AudioControl.readOutput()
+        volumePercent = output.volume
+        isMuted = output.muted
+        micMuted = AudioControl.readInputMuted()
+    }
+
+    func setVolume(_ percent: Int) {
+        AudioControl.setOutputVolume(percent)
+        refreshVolume()
+    }
+
+    func toggleMute() {
+        AudioControl.toggleOutputMute()
+        refreshVolume()
+    }
+
+    func refreshNowPlaying() {
+        guard !isFetchingMedia else { return }
+        isFetchingMedia = true
+        mediaRequestGeneration += 1
+        let generation = mediaRequestGeneration
+        NowPlayingController.fetchNowPlaying { [weak self] info in
+            Task { @MainActor [weak self] in
+                guard let self, generation == self.mediaRequestGeneration else { return }
+                self.isFetchingMedia = false
+                if let info, !info.title.isEmpty {
+                    self.mediaTitle = info.title
+                    self.mediaArtist = info.artist.isEmpty ? "Unknown artist" : info.artist
+                    self.mediaAlbum = info.album
+                    self.hasMedia = true
+                    self.isMediaPlaying = info.isPlaying
+                    self.mediaApp = info.appName
+                    self.mediaElapsed = info.elapsed
+                    self.mediaDuration = info.duration
+                    self.mediaUpdatedAt = Date()
+                    if self.mediaArtworkData != info.artworkData {
+                        self.mediaArtworkData = info.artworkData
+                        self.mediaArtwork = info.artworkData.flatMap { NSImage(data: $0) }
+                    }
+                } else {
+                    self.mediaTitle = ""
+                    self.mediaArtist = ""
+                    self.mediaAlbum = ""
+                    self.hasMedia = false
+                    self.isMediaPlaying = false
+                    self.mediaApp = ""
+                    self.mediaElapsed = 0
+                    self.mediaDuration = 0
+                    self.mediaUpdatedAt = Date()
+                    self.mediaArtworkData = nil
+                    self.mediaArtwork = nil
+                }
+            }
+        }
+    }
+
+    func mediaPlayPause() {
+        NowPlayingController.playPause()
+        scheduleMediaRefresh()
+    }
+
+    func mediaNext() {
+        NowPlayingController.nextTrack()
+        scheduleMediaRefresh()
+    }
+
+    func mediaPrevious() {
+        NowPlayingController.previousTrack()
+        scheduleMediaRefresh()
+    }
+
+    func mediaSkipBackward() {
+        seekMedia(by: -15)
+    }
+
+    func mediaSkipForward() {
+        seekMedia(by: 15)
+    }
+
+    private func seekMedia(by delta: Double) {
+        guard hasMedia, mediaDuration > 0 else { return }
+        var elapsed = mediaElapsed + (isMediaPlaying ? Date().timeIntervalSince(mediaUpdatedAt) : 0)
+        elapsed = max(0, min(mediaDuration, elapsed + delta))
+        NowPlayingController.seek(to: elapsed)
+        mediaElapsed = elapsed
+        mediaUpdatedAt = Date()
+        scheduleMediaRefresh()
+    }
+
+    func mediaShuffle() {
+        NowPlayingController.toggleShuffle()
+    }
+
+    func mediaRepeat() {
+        NowPlayingController.toggleRepeat()
+    }
+
+    private func scheduleMediaRefresh() {
+        isFetchingMedia = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            Task { @MainActor in self?.refreshNowPlaying() }
+        }
+    }
+
+    func refreshDockApps() {
+        let pinnedBundles = [
+            "com.apple.finder",
+            "com.apple.Safari",
+            "com.apple.Terminal",
+            "com.apple.Music",
+            "com.apple.systempreferences"
+        ]
+        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+        let activeBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+
+        var items: [DockAppItem] = []
+        var seen = Set<String>()
+
+        for bundleId in pinnedBundles {
+            guard !hiddenDockBundles.contains(bundleId) else { continue }
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) {
+                let icon = iconCache[bundleId] ?? {
+                    let img = NSWorkspace.shared.icon(forFile: url.path)
+                    iconCache[bundleId] = img
+                    return img
+                }()
+                let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+                let isRunning = running.contains { $0.bundleIdentifier == bundleId }
+                items.append(DockAppItem(
+                    id: bundleId,
+                    name: name,
+                    bundleIdentifier: bundleId,
+                    icon: icon,
+                    isRunning: isRunning,
+                    isActive: activeBundle == bundleId
+                ))
+                seen.insert(bundleId)
+            }
+        }
+
+        for app in running {
+            guard let bundleId = app.bundleIdentifier,
+                  !seen.contains(bundleId),
+                  !hiddenDockBundles.contains(bundleId),
+                  let icon = app.icon else { continue }
+            items.append(DockAppItem(
+                id: bundleId,
+                name: app.localizedName ?? bundleId,
+                bundleIdentifier: bundleId,
+                icon: icon,
+                isRunning: true,
+                isActive: activeBundle == bundleId
+            ))
+            seen.insert(bundleId)
+            if items.count >= 18 { break }
+        }
+
+        dockApps = items
+    }
+
+    func activateOrLaunch(bundleIdentifier: String) {
+        if bundleIdentifier == "spotlight.shortcut" {
+            openSpotlightSearch()
+            return
+        }
+        if bundleIdentifier == "com.apple.finder" {
+            if let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleIdentifier }) {
+                app.unhide()
+                app.activate(options: [.activateAllWindows])
+            }
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) {
+                let config = NSWorkspace.OpenConfiguration()
+                config.activates = true
+                NSWorkspace.shared.openApplication(at: url, configuration: config)
+            }
+            return
+        }
+        if let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleIdentifier }) {
+            app.unhide()
+            app.activate(options: [.activateAllWindows])
+            return
+        }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) {
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = true
+            NSWorkspace.shared.openApplication(at: url, configuration: config)
+        }
+    }
+
+    func openSpotlightSearch() {
+        let src = CGEventSource(stateID: .hidSystemState)
+        let keyDown = CGEvent(keyboardEventSource: src, virtualKey: 49, keyDown: true)
+        keyDown?.flags = .maskCommand
+        let keyUp = CGEvent(keyboardEventSource: src, virtualKey: 49, keyDown: false)
+        keyUp?.flags = .maskCommand
+        keyDown?.post(tap: .cghidEventTap)
+        keyUp?.post(tap: .cghidEventTap)
+    }
+
+    func quitApp(bundleIdentifier: String, force: Bool = false) {
+        guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleIdentifier }) else { return }
+        if force {
+            app.forceTerminate()
+        } else {
+            app.terminate()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            self?.refreshDockApps()
+        }
+    }
+
+    func removeFromDock(bundleIdentifier: String) {
+        hiddenDockBundles.insert(bundleIdentifier)
+        refreshDockApps()
+    }
+
+    private func readCPUUsage() -> Int {
+        var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info_data_t>.size / MemoryLayout<integer_t>.size)
+        var info = host_cpu_load_info()
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return cpuPercent }
+        defer { prevCPUInfo = info }
+        guard let prev = prevCPUInfo else { return cpuPercent }
+
+        let user = Double(info.cpu_ticks.0 - prev.cpu_ticks.0)
+        let sys = Double(info.cpu_ticks.1 - prev.cpu_ticks.1)
+        let idle = Double(info.cpu_ticks.2 - prev.cpu_ticks.2)
+        let nice = Double(info.cpu_ticks.3 - prev.cpu_ticks.3)
+        let total = user + sys + idle + nice
+        guard total > 0 else { return 0 }
+        return Int(((user + sys + nice) / total) * 100.0)
+    }
+
+    private func readRAMUsage() -> Int {
+        var stats = vm_statistics64()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &stats) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return ramPercent }
+        let pageSize = UInt64(getpagesize())
+        let used = (UInt64(stats.active_count) + UInt64(stats.wire_count)) * pageSize
+        let total = ProcessInfo.processInfo.physicalMemory
+        guard total > 0 else { return 0 }
+        return Int((Double(used) / Double(total)) * 100.0)
+    }
+
+    private func readBattery() -> (percent: Int, charging: Bool, hasBattery: Bool, toEmpty: Int, toFull: Int, onAC: Bool, condition: String) {
+        guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let sources = IOPSCopyPowerSourcesList(snapshot)?.takeRetainedValue() as? [CFTypeRef],
+              let first = sources.first,
+              let desc = IOPSGetPowerSourceDescription(snapshot, first)?.takeUnretainedValue() as? [String: Any] else {
+            return (0, false, false, 0, 0, true, "Normal")
+        }
+        let isPresent = desc[kIOPSIsPresentKey] as? Bool ?? true
+        guard isPresent else { return (0, false, false, 0, 0, true, "Normal") }
+        let capacity = desc[kIOPSCurrentCapacityKey] as? Int ?? 0
+        let charging = (desc[kIOPSIsChargingKey] as? Bool) ?? false
+        let toEmpty = desc[kIOPSTimeToEmptyKey] as? Int ?? 0
+        let toFull = desc[kIOPSTimeToFullChargeKey] as? Int ?? 0
+        let state = desc[kIOPSPowerSourceStateKey] as? String ?? ""
+        let onAC = state == (kIOPSACPowerValue as String)
+        let rawCondition = (desc[kIOPSBatteryHealthConditionKey] as? String)
+            ?? (desc[kIOPSBatteryHealthKey] as? String) ?? ""
+        let condition: String
+        switch rawCondition.lowercased() {
+        case "good", "normal", "":
+            condition = "Normal"
+        case "fair":
+            condition = "Service recommended"
+        case "poor":
+            condition = "Service battery"
+        default:
+            condition = rawCondition
+        }
+        return (capacity, charging, true, max(0, toEmpty), max(0, toFull), onAC, condition)
+    }
+}

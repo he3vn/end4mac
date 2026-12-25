@@ -1,0 +1,620 @@
+import Foundation
+import SwiftUI
+
+enum MaterialScheme: String, CaseIterable, Codable, Identifiable {
+    case auto = "Auto"
+    case content = "Content"
+    case expressive = "Expressive"
+    case fidelity = "Fidelity"
+    case fruitSalad = "Fruit Salad"
+    case monochrome = "Monochrome"
+    case neutral = "Neutral"
+    case rainbow = "Rainbow"
+    case tonalSpot = "Tonal Spot"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .auto: return "sparkles"
+        case .content: return "photo"
+        case .expressive: return "paintpalette"
+        case .fidelity: return "equal"
+        case .fruitSalad: return "circle.grid.2x2"
+        case .monochrome: return "circle.lefthalf.filled"
+        case .neutral: return "circle.dotted"
+        case .rainbow: return "rainbow"
+        case .tonalSpot: return "smallcircle.filled.circle"
+        }
+    }
+}
+
+enum BarPosition: String, CaseIterable, Codable, Identifiable {
+    case top = "Top"
+    case left = "Left"
+    case bottom = "Bottom"
+    case right = "Right"
+
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .top: return "arrow.up"
+        case .left: return "arrow.left"
+        case .bottom: return "arrow.down"
+        case .right: return "arrow.right"
+        }
+    }
+}
+
+enum BarStyle: String, CaseIterable, Codable, Identifiable {
+    case hug = "Hug"
+    case float = "Float"
+    case islands = "Islands"
+    case m3 = "M3"
+
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .hug: return "rectangle.tophalf.inset.filled"
+        case .float: return "capsule"
+        case .islands: return "rectangle.split.3x1"
+        case .m3: return "square.grid.2x2"
+        }
+    }
+}
+
+enum GroupStyle: String, CaseIterable, Codable, Identifiable {
+    case no = "No"
+    case pills = "Pills"
+    case separated = "Separated"
+
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .no: return "xmark"
+        case .pills: return "link"
+        case .separated: return "pause"
+        }
+    }
+}
+
+enum RoundCornerMode: String, CaseIterable, Codable, Identifiable {
+    case no = "No"
+    case yes = "Yes"
+    case whenNotFullscreen = "When not fullscreen"
+
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .no: return "xmark"
+        case .yes: return "checkmark"
+        case .whenNotFullscreen: return "viewfinder"
+        }
+    }
+}
+
+enum WidgetKind: String, CaseIterable, Codable, Identifiable {
+    case visualizer = "Visualizer"
+    case customImage = "Custom Image"
+    case weather = "Weather"
+    case clock = "Clock"
+    case media = "Media"
+    case imageConverter = "Image Converter"
+    case cpu = "CPU"
+    case ram = "RAM"
+    case battery = "Battery"
+    case calendar = "Calendar"
+    case worldClock = "World Clock"
+    case userCard = "User Card"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .visualizer: return "waveform"
+        case .customImage: return "photo"
+        case .weather: return "sun.max"
+        case .clock: return "clock"
+        case .media: return "music.note"
+        case .imageConverter: return "photo.badge.arrow.down"
+        case .cpu: return "cpu"
+        case .ram: return "memorychip"
+        case .battery: return "battery.75"
+        case .calendar: return "calendar"
+        case .worldClock: return "globe"
+        case .userCard: return "person.crop.circle"
+        }
+    }
+}
+
+struct ShellPreset: Identifiable, Codable, Equatable {
+    var id: String
+    var name: String
+    var subtitle: String
+    var seedHex: String
+    var isDark: Bool
+    var scheme: MaterialScheme
+    var barStyle: BarStyle
+    var wallpaperPath: String?
+}
+
+struct ToastNotification: Identifiable, Equatable {
+    let id = UUID()
+    let title: String
+    let subtitle: String
+    let timestamp: String
+    let icon: String
+}
+
+/// An app the person pinned to the Sound popup's Apps mixer so it always
+/// shows there, like a Dock for volume: click its icon to open it.
+struct MixerPinnedApp: Codable, Identifiable, Equatable, Hashable {
+    var bundleID: String
+    var name: String
+    var path: String?
+
+    var id: String { bundleID }
+}
+
+struct WorldClockCity: Codable, Identifiable, Equatable {
+    var id: String = UUID().uuidString
+    var name: String
+    var timeZoneID: String
+}
+
+extension Notification.Name {
+    static let resetWidgetPositions = Notification.Name("end4mac.resetWidgetPositions")
+}
+
+enum SettingsTab: String, CaseIterable, Identifiable {
+    case quick = "Quick"
+    case general = "General"
+    case bar = "Bar"
+    case desktop = "Desktop"
+    case interface = "Interface"
+    case services = "Services"
+    case macos = "macOS"
+    case about = "About"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .quick: return "slider.horizontal.3"
+        case .general: return "square.grid.2x2"
+        case .bar: return "menubar.rectangle"
+        case .desktop: return "macwindow"
+        case .interface: return "photo.on.rectangle"
+        case .services: return "gearshape.2"
+        case .macos: return "apple.logo"
+        case .about: return "info.circle"
+        }
+    }
+}
+
+@MainActor
+@Observable
+final class ShellState {
+    static let shared = ShellState()
+
+    var isDark: Bool = true
+    var scheme: MaterialScheme = .auto
+    var transparencyEnabled: Bool = true
+    var automaticTheme: Bool = false
+
+    var barPosition: BarPosition = .top
+    var barStyle: BarStyle = .hug
+    var groupStyle: GroupStyle = .pills
+    var screenRoundCorner: RoundCornerMode = .yes
+
+    /// Free mode: while false every desktop widget can be dragged on its own
+    /// anywhere on the desktop; while true their positions are locked.
+    var lockWidgetPositions: Bool = UserDefaults.standard.bool(forKey: "end4mac.lockWidgetPositions") {
+        didSet { UserDefaults.standard.set(lockWidgetPositions, forKey: "end4mac.lockWidgetPositions") }
+    }
+    /// Whether the built-in bar is in Arrange mode, where each bar item can be
+    /// dragged sideways inside the bar. Not saved: it is a short-lived editing mode.
+    var isArrangingBar: Bool = false
+    /// Moves the person made to individual bar items: item id → centre X as a
+    /// fraction of the bar width. Items without an entry keep their default spot.
+    var barItemPositions: [String: Double] = ShellState.loadBarItemPositions()
+    /// Apps pinned to the Sound popup's Apps mixer (always listed there).
+    var mixerPinnedApps: [MixerPinnedApp] = ShellState.loadMixerPinnedApps() {
+        didSet { persistMixerPinnedApps() }
+    }
+    var notificationsEnabled: Bool = UserDefaults.standard.object(forKey: "end4mac.notificationsEnabled") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(notificationsEnabled, forKey: "end4mac.notificationsEnabled") }
+    }
+    var converterFormat: String = UserDefaults.standard.string(forKey: "end4mac.converterFormat") ?? "PNG" {
+        didSet { UserDefaults.standard.set(converterFormat, forKey: "end4mac.converterFormat") }
+    }
+    var enabledWidgets: Set<WidgetKind> = [
+        .userCard, .worldClock, .imageConverter, .clock, .media, .weather, .cpu, .ram, .battery
+    ]
+
+    // MARK: - Bar arrangement
+
+    static func loadBarItemPositions() -> [String: Double] {
+        (UserDefaults.standard.dictionary(forKey: "end4mac.barItemPositions") as? [String: Double]) ?? [:]
+    }
+
+    /// Moves a bar item so its centre sits at `x` points inside a bar `barWidth` wide.
+    func setBarItemCenter(_ id: String, x: CGFloat, barWidth: CGFloat, itemWidth: CGFloat) {
+        guard barWidth > 0 else { return }
+        let half = itemWidth / 2
+        let clamped = min(max(x, half + 3), max(half + 3, barWidth - half - 3))
+        barItemPositions[id] = Double(clamped / barWidth)
+    }
+
+    func persistBarItemPositions() {
+        if barItemPositions.isEmpty {
+            UserDefaults.standard.removeObject(forKey: "end4mac.barItemPositions")
+        } else {
+            UserDefaults.standard.set(barItemPositions, forKey: "end4mac.barItemPositions")
+        }
+    }
+
+    func resetBarItemPositions() {
+        barItemPositions = [:]
+        UserDefaults.standard.removeObject(forKey: "end4mac.barItemPositions")
+    }
+
+    // MARK: - Sound mixer pinned apps
+
+    static func loadMixerPinnedApps() -> [MixerPinnedApp] {
+        guard let data = UserDefaults.standard.data(forKey: "end4mac.mixerPinnedApps"),
+              let decoded = try? JSONDecoder().decode([MixerPinnedApp].self, from: data) else { return [] }
+        return decoded
+    }
+
+    func persistMixerPinnedApps() {
+        if let data = try? JSONEncoder().encode(mixerPinnedApps) {
+            UserDefaults.standard.set(data, forKey: "end4mac.mixerPinnedApps")
+        }
+    }
+
+    /// Pins an app to the Sound popup's Apps mixer (no duplicates).
+    @discardableResult
+    func pinMixerApp(bundleID: String, name: String, path: String?) -> Bool {
+        let id = bundleID.isEmpty ? name : bundleID
+        guard !mixerPinnedApps.contains(where: { $0.bundleID == id }) else { return false }
+        mixerPinnedApps.append(MixerPinnedApp(bundleID: id, name: name, path: path))
+        return true
+    }
+
+    func unpinMixerApp(bundleID: String) {
+        mixerPinnedApps.removeAll { $0.bundleID == bundleID }
+    }
+
+    // User-card personalisation (editable in Settings → User Card).
+    // Empty values fall back to live values from this Mac (real username,
+    // real uptime, and a quip derived from the real weather).
+    var descriptionText: String = UserDefaults.standard.string(forKey: "end4mac.descriptionText") ?? ""
+    var userCardName: String = UserDefaults.standard.string(forKey: "end4mac.userCardName") ?? ""
+    var userCardStatus: String = UserDefaults.standard.string(forKey: "end4mac.userCardStatus") ?? ""
+    var userCardCircleImagePath: String? = UserDefaults.standard.string(forKey: "end4mac.userCardCircleImagePath")
+    var userCardAvatarImagePath: String? = UserDefaults.standard.string(forKey: "end4mac.userCardAvatarImagePath")
+    // Colors are global: they restyle every desktop widget (User Card, clocks, media, weather, resources, converter).
+    var userCardBackgroundHex: String = UserDefaults.standard.string(forKey: "end4mac.userCardBackgroundHex") ?? "#404E4E"
+    var userCardTextHex: String = {
+        // Migrate the old card-only default (#9FAEAE) to the brighter global text default.
+        if let saved = UserDefaults.standard.string(forKey: "end4mac.userCardTextHex"),
+           saved.uppercased() != "#9FAEAE" {
+            return saved
+        }
+        return "#CEDCDC"
+    }()
+    var userCardAccentHex: String = UserDefaults.standard.string(forKey: "end4mac.userCardAccentHex") ?? "#C7D5D5"
+
+    var statusMode: String = "Distro" // "Distro" or "Uptime"
+    var customWallpaperPath: String?
+
+    // World clock cities (real IANA time zones, editable in Settings).
+    var worldClockCities: [WorldClockCity] = ShellState.loadWorldClockCities()
+
+    static func defaultWorldClockCities() -> [WorldClockCity] {
+        let local = TimeZone.current
+        var cities: [WorldClockCity] = [
+            WorldClockCity(name: local.cityName, timeZoneID: local.identifier)
+        ]
+        let others: [(String, String)] = [
+            ("London", "Europe/London"),
+            ("Tokyo", "Asia/Tokyo"),
+            ("New York", "America/New_York"),
+            ("Sydney", "Australia/Sydney"),
+            ("Dubai", "Asia/Dubai"),
+            ("Los Angeles", "America/Los_Angeles"),
+            ("Paris", "Europe/Paris"),
+            ("Singapore", "Asia/Singapore")
+        ]
+        for city in others where city.1 != local.identifier && !cities.contains(where: { $0.timeZoneID == city.1 }) {
+            if cities.count >= 4 { break }
+            cities.append(WorldClockCity(name: city.0, timeZoneID: city.1))
+        }
+        return cities
+    }
+
+    static func loadWorldClockCities() -> [WorldClockCity] {
+        guard let data = UserDefaults.standard.data(forKey: "end4mac.worldClockCities"),
+              let decoded = try? JSONDecoder().decode([WorldClockCity].self, from: data),
+              !decoded.isEmpty else {
+            return defaultWorldClockCities()
+        }
+        return decoded
+    }
+
+    func persistWorldClockCities() {
+        if let data = try? JSONEncoder().encode(worldClockCities) {
+            UserDefaults.standard.set(data, forKey: "end4mac.worldClockCities")
+        }
+    }
+
+    func resetWorldClockCities() {
+        worldClockCities = Self.defaultWorldClockCities()
+        persistWorldClockCities()
+    }
+
+    /// Path of the wallpaper currently set on the Mac's main display.
+    static var systemWallpaperPath: String? {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return nil }
+        return NSWorkspace.shared.desktopImageURL(for: screen)?.path
+    }
+
+    /// Wallpaper used for previews and fallback art. Always prefers the real
+    /// system wallpaper so the Settings preview matches what is on the desktop
+    /// even when the wallpaper was changed outside End4Mac.
+    var effectiveWallpaperPath: String? {
+        if let system = Self.systemWallpaperPath, FileManager.default.fileExists(atPath: system) {
+            return system
+        }
+        return customWallpaperPath ?? presets.first?.wallpaperPath
+    }
+    var seedColorHex: String = "#4B8B82" // Teal anime default matching screenshot 1
+
+    var presets: [ShellPreset] = ShellState.loadPresets()
+    var activePresetID: String = "preset_1"
+
+    private static var presetsFileURL: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("End4Mac", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("presets.json")
+    }
+
+    static var defaultPresets: [ShellPreset] {
+        // Portable defaults: no machine-specific wallpaper paths. Users can
+        // attach their own wallpaper to any preset.
+        return [
+            ShellPreset(id: "preset_1", name: "Preset 1", subtitle: "Transparent • Reference", seedHex: "#4B8B82", isDark: true, scheme: .auto, barStyle: .hug, wallpaperPath: nil),
+            ShellPreset(id: "preset_2", name: "Preset 2", subtitle: "Warm", seedHex: "#C99A7E", isDark: true, scheme: .tonalSpot, barStyle: .hug, wallpaperPath: nil),
+            ShellPreset(id: "preset_3", name: "Preset 3", subtitle: "Blue", seedHex: "#5B7BB2", isDark: true, scheme: .expressive, barStyle: .hug, wallpaperPath: nil),
+            ShellPreset(id: "preset_4", name: "Preset 4", subtitle: "Rose", seedHex: "#B85D5D", isDark: true, scheme: .content, barStyle: .hug, wallpaperPath: nil),
+            ShellPreset(id: "preset_5", name: "Preset 5", subtitle: "Neutral", seedHex: "#7A7F9A", isDark: true, scheme: .neutral, barStyle: .hug, wallpaperPath: nil),
+            ShellPreset(id: "preset_6", name: "Preset 6", subtitle: "Fidelity", seedHex: "#6B8E78", isDark: true, scheme: .fidelity, barStyle: .hug, wallpaperPath: nil)
+        ]
+    }
+
+    static func loadPresets() -> [ShellPreset] {
+        guard let data = try? Data(contentsOf: presetsFileURL),
+              let decoded = try? JSONDecoder().decode([ShellPreset].self, from: data),
+              !decoded.isEmpty else {
+            return defaultPresets
+        }
+        return decoded
+    }
+
+    func persistPresets() {
+        if let data = try? JSONEncoder().encode(presets) {
+            try? data.write(to: Self.presetsFileURL)
+        }
+    }
+
+    // MARK: - User card personalisation
+
+    var userCardCircleImage: NSImage? {
+        if let path = userCardCircleImagePath, let image = NSImage(contentsOfFile: path) {
+            return image
+        }
+        return WidgetAssets.circleAvatar
+    }
+
+    var userCardAvatarImage: NSImage? {
+        if let path = userCardAvatarImagePath, let image = NSImage(contentsOfFile: path) {
+            return image
+        }
+        return WidgetAssets.userAvatar
+    }
+
+    func persistUserCard() {
+        let defaults = UserDefaults.standard
+        defaults.set(userCardName, forKey: "end4mac.userCardName")
+        defaults.set(userCardStatus, forKey: "end4mac.userCardStatus")
+        defaults.set(descriptionText, forKey: "end4mac.descriptionText")
+        if let path = userCardCircleImagePath {
+            defaults.set(path, forKey: "end4mac.userCardCircleImagePath")
+        } else {
+            defaults.removeObject(forKey: "end4mac.userCardCircleImagePath")
+        }
+        if let path = userCardAvatarImagePath {
+            defaults.set(path, forKey: "end4mac.userCardAvatarImagePath")
+        } else {
+            defaults.removeObject(forKey: "end4mac.userCardAvatarImagePath")
+        }
+        defaults.set(userCardBackgroundHex, forKey: "end4mac.userCardBackgroundHex")
+        defaults.set(userCardTextHex, forKey: "end4mac.userCardTextHex")
+        defaults.set(userCardAccentHex, forKey: "end4mac.userCardAccentHex")
+    }
+
+    // MARK: - User card colors
+
+    var userCardBackgroundColor: Color {
+        Color(nsColor: NSColor(hex: userCardBackgroundHex) ?? NSColor(srgbRed: 64.0 / 255.0, green: 78.0 / 255.0, blue: 78.0 / 255.0, alpha: 1))
+    }
+
+    var userCardTextColor: Color {
+        Color(nsColor: NSColor(hex: userCardTextHex) ?? NSColor(srgbRed: 0.62, green: 0.68, blue: 0.68, alpha: 1))
+    }
+
+    var userCardAccentColor: Color {
+        Color(nsColor: NSColor(hex: userCardAccentHex) ?? NSColor(srgbRed: 0.78, green: 0.835, blue: 0.835, alpha: 1))
+    }
+
+    /// Ink used on top of the accent color (Lock button label/icon).
+    var userCardAccentInk: Color {
+        guard let c = NSColor(hex: userCardAccentHex)?.usingColorSpace(.sRGB) else {
+            return Color(red: 0.16, green: 0.22, blue: 0.22)
+        }
+        let luminance = 0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent
+        return luminance > 0.5
+            ? Color(red: 0.16, green: 0.22, blue: 0.22)
+            : Color(red: 0.95, green: 0.97, blue: 0.97)
+    }
+
+    // MARK: - Global widget palette (derived from the three chosen colors)
+
+    var widgetBackgroundColor: Color { userCardBackgroundColor }
+    var widgetTextColor: Color { userCardTextColor }
+
+    /// Main text (times, temperature, values) and primary icons.
+    var widgetInkPrimary: Color { userCardTextColor }
+    /// Names, titles, conditions, tz names, labels.
+    var widgetInkSecondary: Color { userCardTextColor.opacity(0.70) }
+    /// Dates, captions, stats, offsets, gear buttons.
+    var widgetInkTertiary: Color { userCardTextColor.opacity(0.52) }
+    /// Faint helper text (uptime, weather stats).
+    var widgetInkFaint: Color { userCardTextColor.opacity(0.42) }
+    /// Filled accent shapes: Lock pill, date chip header, play seal, weather/resource badges.
+    var widgetAccentColor: Color { userCardAccentColor }
+    var widgetAccentInk: Color { userCardAccentInk }
+
+    func resetUserCardColors() {
+        userCardBackgroundHex = "#404E4E"
+        userCardTextHex = "#CEDCDC"
+        userCardAccentHex = "#C7D5D5"
+        persistUserCard()
+    }
+
+    private static var userCardImagesDirectory: URL {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("End4Mac/UserCard", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func importUserCardImage(from url: URL, named name: String) -> String {
+        let ext = url.pathExtension.isEmpty ? "png" : url.pathExtension.lowercased()
+        let dest = Self.userCardImagesDirectory.appendingPathComponent("\(name).\(ext)")
+        // Clear any older copy with a different extension.
+        if let existing = try? FileManager.default.contentsOfDirectory(at: Self.userCardImagesDirectory, includingPropertiesForKeys: nil) {
+            for file in existing where file.deletingPathExtension().lastPathComponent == name {
+                try? FileManager.default.removeItem(at: file)
+            }
+        }
+        do {
+            try FileManager.default.copyItem(at: url, to: dest)
+            return dest.path
+        } catch {
+            return url.path
+        }
+    }
+
+    func setUserCardCircleImage(from url: URL) {
+        userCardCircleImagePath = importUserCardImage(from: url, named: "circle")
+        persistUserCard()
+    }
+
+    func setUserCardAvatarImage(from url: URL) {
+        userCardAvatarImagePath = importUserCardImage(from: url, named: "avatar")
+        persistUserCard()
+    }
+
+    var activeToast: ToastNotification? = nil
+    var notifications: [ToastNotification] = []
+    var unreadNotificationCount: Int = 0
+
+    var showSettingsWindow: Bool = false
+    var selectedSettingsTab: SettingsTab = .quick
+    var showAppGrid: Bool = false
+    var dockPinned: Bool = true
+
+    var theme: MaterialTheme {
+        MaterialTheme(seedHex: seedColorHex, isDark: isDark, scheme: scheme, transparency: transparencyEnabled)
+    }
+
+    func applyPreset(_ preset: ShellPreset) {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+            activePresetID = preset.id
+            seedColorHex = preset.seedHex
+            isDark = preset.isDark
+            scheme = preset.scheme
+            barStyle = preset.barStyle
+            if let wp = preset.wallpaperPath {
+                customWallpaperPath = wp
+                let url = URL(fileURLWithPath: wp)
+                if let screen = NSScreen.main ?? NSScreen.screens.first {
+                    try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
+                }
+            }
+        }
+        showToast(title: "Applied preset", subtitle: preset.name, icon: "checkmark.circle")
+    }
+
+    func saveNewPreset(name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let preset = ShellPreset(
+            id: UUID().uuidString,
+            name: trimmed,
+            subtitle: "Saved preset",
+            seedHex: seedColorHex,
+            isDark: isDark,
+            scheme: scheme,
+            barStyle: barStyle,
+            wallpaperPath: customWallpaperPath
+        )
+        presets.insert(preset, at: 0)
+        persistPresets()
+        showToast(title: "Saved preset", subtitle: trimmed, icon: "square.and.arrow.down")
+    }
+
+    func removePreset(_ preset: ShellPreset) {
+        presets.removeAll { $0.id == preset.id }
+        persistPresets()
+    }
+
+    func toggleWidget(_ kind: WidgetKind) {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
+            if enabledWidgets.contains(kind) {
+                enabledWidgets.remove(kind)
+            } else {
+                enabledWidgets.insert(kind)
+            }
+        }
+    }
+
+    func showToast(title: String, subtitle: String, icon: String = "bell.fill") {
+        guard notificationsEnabled else { return }
+        let notification = ToastNotification(title: title, subtitle: subtitle, timestamp: "Now", icon: icon)
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+            activeToast = notification
+            notifications.insert(notification, at: 0)
+            if notifications.count > 25 { notifications.removeLast(notifications.count - 25) }
+            unreadNotificationCount += 1
+        }
+        ShellWindowManager.shared.showToastPanel()
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(5))
+            if activeToast?.id == notification.id {
+                dismissActiveToast()
+            }
+        }
+    }
+
+    func dismissActiveToast() {
+        guard activeToast != nil else { return }
+        withAnimation(.easeOut(duration: 0.25)) {
+            activeToast = nil
+        }
+        ShellWindowManager.shared.hideToastPanel()
+    }
+}

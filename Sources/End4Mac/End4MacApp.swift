@@ -1,0 +1,67 @@
+import AppKit
+
+@main
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private static let shared = AppDelegate()
+
+    static func main() {
+        let app = NSApplication.shared
+        app.delegate = shared
+        app.setActivationPolicy(.accessory)
+        app.run()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        _ = SystemMonitor.shared
+        ShellWindowManager.shared.start()
+        if CommandLine.arguments.contains("--test-notification") {
+            // Developer hook used to verify the notification card visually.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                ShellState.shared.showToast(
+                    title: "Starting recording",
+                    subtitle: "recording_2026-07-22_23.33.06.mp4",
+                    icon: "record.circle.fill"
+                )
+            }
+        }
+        if let idx = CommandLine.arguments.firstIndex(of: "--test-popup"),
+           idx + 1 < CommandLine.arguments.count,
+           let kind = BarPopupKind(rawValue: CommandLine.arguments[idx + 1]) {
+            // Developer hook used to verify each bar dropdown visually.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.9) {
+                BarPopupController.shared.show(kind)
+            }
+        }
+        if CommandLine.arguments.contains("--test-focus") {
+            // Developer hook that starts a focus session for screenshots.
+            FocusTimerController.shared.start()
+        }
+        if CommandLine.arguments.contains("--show-settings") {
+            if let idx = CommandLine.arguments.firstIndex(of: "--settings-tab"),
+               idx + 1 < CommandLine.arguments.count,
+               let tab = SettingsTab(rawValue: CommandLine.arguments[idx + 1]) {
+                ShellState.shared.selectedSettingsTab = tab
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                ShellState.shared.showSettingsWindow = true
+            }
+            if CommandLine.arguments.contains("--debug-key") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+                    let w = NSApp.keyWindow
+                    let msg = "KEYWINDOW isKey=\(w?.isKeyWindow ?? false) canBecomeKey=\(w?.canBecomeKey ?? false) class=\(String(describing: type(of: w)))\n"
+                    FileHandle.standardError.write(Data(msg.utf8))
+                }
+            }
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // Never pop open a settings window when the app is reopened/relaunched.
+        false
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+}

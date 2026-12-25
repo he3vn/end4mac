@@ -61,18 +61,19 @@ struct TopBarView: View {
         GeometryReader { geo in
             let barWidth = geo.size.width
             let barHeight = geo.size.height
-            let centers = itemCenters(barWidth: barWidth)
+            let layout = makeLayout(barWidth: barWidth)
 
             ZStack(alignment: .topLeading) {
                 ForEach(BarItemID.allCases, id: \.self) { id in
-                    if isAvailable(id, widths: measuredWidths), let x = centers[id] {
-                        arrangedItem(id, barWidth: barWidth)
+                    if isAvailable(id, widths: measuredWidths), let x = layout.centers[id] {
+                        arrangedItem(id, layout: layout)
                             .fixedSize()
                             .position(x: x, y: barHeight / 2)
                     }
                 }
             }
             .frame(width: barWidth, height: barHeight, alignment: .topLeading)
+            .animation(.spring(response: 0.24, dampingFraction: 0.82), value: state.barItemSlots)
             .coordinateSpace(name: "end4mac.bar")
             .onPreferenceChange(BarItemWidthKey.self) { widths in
                 if widths != measuredWidths { measuredWidths = widths }
@@ -123,11 +124,23 @@ struct TopBarView: View {
         widths[id.rawValue] ?? fallbackWidth(id)
     }
 
-    /// Centres for every bar item. Defaults rebuild the reference layout: the
-    /// status cluster on the left, weather / focus / date / input centred as a
-    /// group, and settings / leader / media pinned to the right edge. Any item
-    /// the person dragged keeps its saved fraction of the bar width.
-    private func itemCenters(barWidth: CGFloat) -> [BarItemID: CGFloat] {
+    /// The numbered, pre-determined spots of the bar and where each item sits.
+    private struct BarLayout {
+        /// Item id → default numbered spot (0-based, left to right).
+        var defaultSlots: [String: Int]
+        /// Spot number → its fixed x centre in the bar.
+        var slotCenters: [Int: CGFloat]
+        /// Item id → the spot number it currently occupies.
+        var slotNumber: [String: Int]
+        /// Item id → the x centre it is drawn at.
+        var centers: [BarItemID: CGFloat]
+    }
+
+    /// The fixed spots, in the reference order: the status cluster on the left,
+    /// weather / focus / date / input centred as a group, and settings / leader /
+    /// media pinned to the right edge. Each spot is numbered 1…N. Moving an
+    /// item never changes these centres; it only swaps which item sits where.
+    private func defaultItemCenters(barWidth: CGFloat) -> [BarItemID: CGFloat] {
         let widths = measuredWidths
         guard barWidth > 0 else { return [:] }
         var centers: [BarItemID: CGFloat] = [:]
@@ -161,60 +174,145 @@ struct TopBarView: View {
             centers[id] = rx + rightWidths[index] / 2
             rx += rightWidths[index] + itemSpacing
         }
-
-        // Saved positions from Arrange mode.
-        for id in BarItemID.allCases {
-            guard isAvailable(id, widths: widths), let fraction = state.barItemPositions[id.rawValue] else { continue }
-            let half = itemWidth(id, widths) / 2
-            let minX = half + 3
-            let maxX = max(minX, barWidth - half - 3)
-            centers[id] = min(max(CGFloat(fraction) * barWidth, minX), maxX)
-        }
         return centers
     }
 
+    private func makeLayout(barWidth: CGFloat) -> BarLayout {
+        let ordered = BarItemID.allCases.filter { isAvailable($0, widths: measuredWidths) }
+        let defaults = defaultItemCenters(barWidth: barWidth)
+        var slotCenters: [Int: CGFloat] = [:]
+        var defaultSlots: [String: Int] = [:]
+        for (index, id) in ordered.enumerated() {
+            defaultSlots[id.rawValue] = index
+            slotCenters[index] = defaults[id] ?? 0
+        }
+        // Apply the person's swaps on top of the default numbering, keeping
+        // every spot occupied by exactly one item.
+        var slots = defaultSlots
+        for id in ordered {
+            let key = id.rawValue
+            guard let wanted = state.barItemSlots[key], let current = slots[key], wanted != current else { continue }
+            let target = min(max(wanted, 0), max(ordered.count - 1, 0))
+            if let occupant = slots.first(where: { $0.value == target && $0.key != key })?.key {
+                slots[occupant] = current
+            }
+            slots[key] = target
+        }
+        var raw: [BarItemID: CGFloat] = [:]
+        for id in ordered {
+            let slot = slots[id.rawValue] ?? 0
+            raw[id] = slotCenters[slot] ?? 0
+        }
+        // Default arrangement: items already sit exactly on their spots. After a
+        // swap, a wider item can crowd its neighbours, so nudge items apart just
+        // enough to never overlap or leave the bar, keeping every item as close
+        // to its numbered spot as possible (and the right-most item flush right).
+        // Resolve overlaps in slot order (left to right), not in enum order.
+        let bySlot = ordered.sorted { (slots[$0.rawValue] ?? 0) < (slots[$1.rawValue] ?? 0) }
+        let centers = resolvedCenters(ordered: bySlot, raw: raw, barWidth: barWidth)
+        return BarLayout(defaultSlots: defaultSlots, slotCenters: slotCenters, slotNumber: slots, centers: centers)
+    }
+
+    /// Pushes items apart where a swap made them overlap. Items keep their order
+    /// and stay as close as possible to their spot's anchor.
+    private func resolvedCenters(ordered: [BarItemID], raw: [BarItemID: CGFloat], barWidth: CGFloat) -> [BarItemID: CGFloat] {
+        let count = ordered.count
+        guard count > 0 else { return [:] }
+        let gap: CGFloat = 10
+        let halves = ordered.map { itemWidth($0, measuredWidths) / 2 }
+        var xs = ordered.enumerated().map { index, id -> CGFloat in
+            let half = halves[index]
+            let minX = half + 6
+            let maxX = max(minX, barWidth - trailingInset - half)
+            return min(max(raw[id] ?? 0, minX), maxX)
+        }
+        func forward() {
+            guard count > 1 else { return }
+            for i in 1..<count {
+                xs[i] = max(xs[i], xs[i - 1] + halves[i - 1] + gap + halves[i])
+            }
+        }
+        forward()
+        if count > 1 {
+            for i in stride(from: count - 2, through: 0, by: -1) {
+                xs[i] = min(xs[i], xs[i + 1] - halves[i + 1] - gap - halves[i])
+            }
+        }
+        forward()
+        // If the row is still wider than the space after its anchors, slide the
+        // overflow left as one block, then keep it inside the left margin.
+        let overflow = xs[count - 1] + halves[count - 1] - (barWidth - trailingInset)
+        if overflow > 0 {
+            for i in xs.indices { xs[i] -= overflow }
+        }
+        let underflow = (halves[0] + 6) - xs[0]
+        if underflow > 0 {
+            for i in xs.indices { xs[i] += underflow }
+        }
+        var result: [BarItemID: CGFloat] = [:]
+        for (index, id) in ordered.enumerated() { result[id] = xs[index] }
+        return result
+    }
+
+    /// The pre-determined spot nearest to the pointer.
+    private func nearestSlot(to x: CGFloat, layout: BarLayout) -> Int? {
+        layout.slotCenters.min { abs($0.value - x) < abs($1.value - x) }?.key
+    }
+
     /// Wraps one bar element: measures it, reports its popup anchor, and while
-    /// Arrange mode is on gives it a draggable highlight inside the bar.
+    /// Arrange mode is on gives it a numbered, draggable highlight. Dragging
+    /// snaps the item to the nearest numbered spot and swaps with the item
+    /// already there, so items only ever land on the pre-determined spots.
     @ViewBuilder
-    private func arrangedItem(_ id: BarItemID, barWidth: CGFloat) -> some View {
+    private func arrangedItem(_ id: BarItemID, layout: BarLayout) -> some View {
         if state.isArrangingBar {
             let isDragging = draggingItem == id
             let isHovered = hoveredItem == id
+            let slot = (layout.slotNumber[id.rawValue] ?? 0) + 1
             barItem(id)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 4)
+                .background(widthReader(id))
+                .padding(.horizontal, 4)
+                .padding(.vertical, 3)
                 .background(
                     RoundedRectangle(cornerRadius: 9)
-                        .fill(Color.white.opacity(isDragging ? 0.28 : (isHovered ? 0.17 : 0.09)))
+                        .fill(Color.white.opacity(isDragging ? 0.30 : (isHovered ? 0.17 : 0.09)))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 9)
-                        .strokeBorder(Color.white.opacity(isDragging ? 0.55 : 0.22), lineWidth: 0.6)
+                        .strokeBorder(Color.white.opacity(isDragging ? 0.6 : 0.22), lineWidth: 0.6)
                 )
-                .scaleEffect(isDragging ? 1.06 : 1)
-                .shadow(color: .black.opacity(isDragging ? 0.35 : 0), radius: isDragging ? 8 : 0, y: isDragging ? 4 : 0)
+                .overlay(alignment: .topLeading) {
+                    Text("\(slot)")
+                        .font(.system(size: 8, weight: .heavy))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.white.opacity(0.95))
+                        .padding(.horizontal, 3.5)
+                        .padding(.vertical, 0.5)
+                        .background(Capsule().fill(Color.black.opacity(0.55)))
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5))
+                        .offset(x: -5, y: -7)
+                        .allowsHitTesting(false)
+                }
+                .scaleEffect(isDragging ? 1.08 : 1)
+                .shadow(color: .black.opacity(isDragging ? 0.38 : 0), radius: isDragging ? 9 : 0, y: isDragging ? 4 : 0)
                 .animation(.easeOut(duration: 0.12), value: isDragging)
                 .onHover { inside in
                     if inside { hoveredItem = id } else if hoveredItem == id { hoveredItem = nil }
                 }
                 .highPriorityGesture(
-                    DragGesture(minimumDistance: 2, coordinateSpace: .named("end4mac.bar"))
+                    DragGesture(minimumDistance: 1, coordinateSpace: .named("end4mac.bar"))
                         .onChanged { value in
                             draggingItem = id
-                            state.setBarItemCenter(
-                                id.rawValue,
-                                x: value.location.x,
-                                barWidth: barWidth,
-                                itemWidth: itemWidth(id, measuredWidths) + 10
-                            )
+                            guard let target = nearestSlot(to: value.location.x, layout: layout) else { return }
+                            state.moveBarItem(id.rawValue, toSlot: target, defaultSlots: layout.defaultSlots)
+                            state.persistBarItemSlots()
                         }
                         .onEnded { _ in
                             draggingItem = nil
-                            state.persistBarItemPositions()
+                            state.persistBarItemSlots()
                         }
                 )
-                .help("Drag sideways to move this item inside the bar")
-                .background(widthReader(id))
+                .help("Spot \(slot) — drag sideways to swap this item with another spot")
                 .zIndex(isDragging ? 10 : 1)
         } else {
             barItem(id)
@@ -448,7 +546,7 @@ struct TopBarView: View {
             }
             Divider()
             Button("Reset Bar Layout") {
-                state.resetBarItemPositions()
+                state.resetBarItemSlots()
                 state.showToast(title: "Bar layout reset", subtitle: "All bar items returned to their default spots", icon: "arrow.counterclockwise")
             }
             Button("Reset Widget Positions") {

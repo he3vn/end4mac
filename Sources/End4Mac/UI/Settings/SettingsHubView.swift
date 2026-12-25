@@ -587,7 +587,7 @@ struct SettingsHubView: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(theme.onSurface)
 
-            Text("Every item in End4Mac’s own bar can be moved sideways inside the bar: battery, volume, mic, Wi‑Fi, Bluetooth, notifications, the dotted leaders, Desktop/Workspace, weather, Focus timer, date, input source, settings gear and the media pill. Items stay inside the bar area and keep their vertical spot, and the right-most spot is the media pill flush with the screen edge.")
+            Text("Every item in End4Mac’s own bar has a fixed, numbered spot: battery, volume, mic, Wi‑Fi, Bluetooth, notifications, the dotted leaders, Desktop/Workspace, weather, Focus timer, date, input source, settings gear and the media pill. In Arrange mode each item shows its spot number; drag an item and it snaps to the nearest spot and swaps places with whatever is there. Nothing floats freely — items only ever land on those pre-determined spots, the right-most one being the media pill flush with the screen edge.")
                 .font(.system(size: 11))
                 .foregroundStyle(theme.onSurfaceVariant)
                 .fixedSize(horizontal: false, vertical: true)
@@ -612,7 +612,7 @@ struct SettingsHubView: View {
                 .buttonStyle(.plain)
 
                 Button {
-                    state.resetBarItemPositions()
+                    state.resetBarItemSlots()
                     state.showToast(title: "Bar arrangement reset", subtitle: "All bar items returned to their default spots", icon: "arrow.counterclockwise")
                 } label: {
                     Label("Reset bar arrangement", systemImage: "arrow.counterclockwise")
@@ -630,8 +630,8 @@ struct SettingsHubView: View {
                     .foregroundStyle(theme.onSurfaceVariant)
             }
 
-            if !state.barItemPositions.isEmpty {
-                Text("\(state.barItemPositions.count) item\(state.barItemPositions.count == 1 ? "" : "s") moved from the default layout.")
+            if !state.barItemSlots.isEmpty {
+                Text("\(state.barItemSlots.count) item\(state.barItemSlots.count == 1 ? "" : "s") swapped from the default numbering.")
                     .font(.system(size: 10.5))
                     .foregroundStyle(theme.onSurfaceVariant)
             }

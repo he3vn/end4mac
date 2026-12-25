@@ -217,9 +217,11 @@ final class ShellState {
     /// Whether the built-in bar is in Arrange mode, where each bar item can be
     /// dragged sideways inside the bar. Not saved: it is a short-lived editing mode.
     var isArrangingBar: Bool = false
-    /// Moves the person made to individual bar items: item id → centre X as a
-    /// fraction of the bar width. Items without an entry keep their default spot.
-    var barItemPositions: [String: Double] = ShellState.loadBarItemPositions()
+    /// Moves the person made to the bar, as a numbering system: item id → slot
+    /// number. Every bar item has a fixed, numbered spot; moving an item swaps
+    /// it with the item whose spot it lands on. Items without an entry keep
+    /// their default numbered spot.
+    var barItemSlots: [String: Int] = ShellState.loadBarItemSlots()
     /// Apps pinned to the Sound popup's Apps mixer (always listed there).
     var mixerPinnedApps: [MixerPinnedApp] = ShellState.loadMixerPinnedApps() {
         didSet { persistMixerPinnedApps() }
@@ -236,28 +238,43 @@ final class ShellState {
 
     // MARK: - Bar arrangement
 
-    static func loadBarItemPositions() -> [String: Double] {
-        (UserDefaults.standard.dictionary(forKey: "end4mac.barItemPositions") as? [String: Double]) ?? [:]
+    static func loadBarItemSlots() -> [String: Int] {
+        (UserDefaults.standard.dictionary(forKey: "end4mac.barItemSlots") as? [String: Int]) ?? [:]
     }
 
-    /// Moves a bar item so its centre sits at `x` points inside a bar `barWidth` wide.
-    func setBarItemCenter(_ id: String, x: CGFloat, barWidth: CGFloat, itemWidth: CGFloat) {
-        guard barWidth > 0 else { return }
-        let half = itemWidth / 2
-        let clamped = min(max(x, half + 3), max(half + 3, barWidth - half - 3))
-        barItemPositions[id] = Double(clamped / barWidth)
+    /// Swaps a bar item into `slot`, exchanging places with the item that
+    /// currently sits there. `defaultSlots` maps every bar item id to its
+    /// default numbered spot, built by the bar from its default layout.
+    func moveBarItem(_ id: String, toSlot slot: Int, defaultSlots: [String: Int]) {
+        guard let defaultSlot = defaultSlots[id] else { return }
+        var slots = defaultSlots
+        for (key, value) in barItemSlots where defaultSlots[key] != nil {
+            slots[key] = value
+        }
+        let from = slots[id] ?? defaultSlot
+        guard from != slot else { return }
+        if let occupant = slots.first(where: { $0.value == slot && $0.key != id })?.key {
+            slots[occupant] = from
+        }
+        slots[id] = slot
+        var overrides: [String: Int] = [:]
+        for (key, value) in slots where defaultSlots[key] != value {
+            overrides[key] = value
+        }
+        barItemSlots = overrides
     }
 
-    func persistBarItemPositions() {
-        if barItemPositions.isEmpty {
-            UserDefaults.standard.removeObject(forKey: "end4mac.barItemPositions")
+    func persistBarItemSlots() {
+        if barItemSlots.isEmpty {
+            UserDefaults.standard.removeObject(forKey: "end4mac.barItemSlots")
         } else {
-            UserDefaults.standard.set(barItemPositions, forKey: "end4mac.barItemPositions")
+            UserDefaults.standard.set(barItemSlots, forKey: "end4mac.barItemSlots")
         }
     }
 
-    func resetBarItemPositions() {
-        barItemPositions = [:]
+    func resetBarItemSlots() {
+        barItemSlots = [:]
+        UserDefaults.standard.removeObject(forKey: "end4mac.barItemSlots")
         UserDefaults.standard.removeObject(forKey: "end4mac.barItemPositions")
     }
 

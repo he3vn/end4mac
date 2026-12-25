@@ -289,6 +289,16 @@ final class AudioMixer {
     static let settingsKey = "end4mac.audioMixer"
     private nonisolated static let service = "kTCCServiceAudioCapture"
 
+    /// Apps that should always be listed by the mixer when they are running,
+    /// even if their activation policy is not `.regular`.
+    private static let userAudioApps: Set<String> = [
+        "com.apple.Safari", "com.apple.SafariTechnologyPreview",
+        "com.apple.Music", "com.apple.TV", "com.apple.podcasts", "com.apple.QuickTimePlayerX",
+        "com.google.Chrome", "org.mozilla.firefox", "com.microsoft.edgemac", "com.brave.Browser",
+        "company.thebrowser.Browser", "com.operasoftware.Opera", "com.vivaldi.Vivaldi",
+        "com.spotify.client"
+    ]
+
     /// Taps came with macOS 14.2, and only TCC's private calls tell whether the permission they need is allowed.
     static var isAvailable: Bool {
         guard #available(macOS 14.2, *) else { return false }
@@ -409,8 +419,13 @@ final class AudioMixer {
             clients = []
         }
         var running: [String: String] = [:]
-        for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular {
-            if let id = app.bundleIdentifier { running[id] = app.localizedName ?? id }
+        for app in NSWorkspace.shared.runningApplications {
+            guard let id = app.bundleIdentifier else { continue }
+            // Regular apps, plus the everyday audio/browser apps even when macOS
+            // reports their activation policy oddly (Safari can show up as
+            // prohibited when it was launched outside LaunchServices).
+            guard app.activationPolicy == .regular || Self.userAudioApps.contains(id) else { continue }
+            running[id] = app.localizedName ?? id
         }
         perform(state.handle(.processesChanged(clients, apps: running)))
         let (outputs, defaultOutput) = Self.readOutputs()
@@ -427,9 +442,19 @@ final class AudioMixer {
             var size = UInt32(MemoryLayout<pid_t>.size)
             var pidAddress = address(kAudioProcessPropertyPID)
             guard AudioObjectGetPropertyData(object, &pidAddress, 0, nil, &size, &pid) == noErr, pid != own else { return nil }
-            let name = NSRunningApplication(processIdentifier: pid)?.localizedName ?? MixerHardware.processName(pid)
-            let bundleID = MixerHardware.string(of: object, at: address(kAudioProcessPropertyBundleID))
+            var name = NSRunningApplication(processIdentifier: pid)?.localizedName ?? MixerHardware.processName(pid)
+            var bundleID = MixerHardware.string(of: object, at: address(kAudioProcessPropertyBundleID))
                 .flatMap { $0.isEmpty ? nil : $0 } ?? name
+            // Browsers and Electron/WebKit apps play sound from helper processes:
+            // Safari's audio comes from "Safari Graphics and Media"
+            // (com.apple.WebKit.GPU), an Electron app's from "... Helper".
+            // Attribute those processes to the app responsible for them so the
+            // mixer lists "Safari" (with its own icon) and controls its audio.
+            if let owner = MixerHardware.responsibleApp(for: pid), let ownerID = owner.bundleIdentifier,
+               MixerHardware.isHelperClient(bundleID: bundleID, name: name, ownerID: ownerID) {
+                bundleID = ownerID
+                name = owner.localizedName ?? name
+            }
             return MixerState.Client(
                 object: object,
                 bundleID: bundleID,
@@ -562,6 +587,42 @@ private final class MixerTaps: @unchecked Sendable {
 // MARK: - CoreAudio helpers
 
 private enum MixerHardware {
+    /// `responsibility_get_pid_responsible_for_pid` from libsystem_coreservices:
+    /// tells which app a helper or XPC process is working for. Resolved with
+    /// `dlsym` so there is no private header or link-time dependency.
+    private typealias ResponsiblePIDFunction = @convention(c) (pid_t) -> pid_t
+    private nonisolated(unsafe) static let coreservices: UnsafeMutableRawPointer? = dlopen("/usr/lib/system/libsystem_coreservices.dylib", RTLD_LAZY)
+    private static let responsiblePIDFunction: ResponsiblePIDFunction? = {
+        guard let handle = coreservices, let symbol = dlsym(handle, "responsibility_get_pid_responsible_for_pid") else { return nil }
+        return unsafeBitCast(symbol, to: ResponsiblePIDFunction.self)
+    }()
+
+    /// The running app responsible for `pid`, when it is a different process
+    /// (for example Safari for its WebKit GPU process).
+    static func responsibleApp(for pid: pid_t) -> NSRunningApplication? {
+        guard let function = responsiblePIDFunction else { return nil }
+        let responsible = function(pid)
+        guard responsible > 0, responsible != pid else { return nil }
+        if let app = NSRunningApplication(processIdentifier: responsible), app.bundleIdentifier != nil {
+            return app
+        }
+        return NSWorkspace.shared.runningApplications.first { $0.processIdentifier == responsible && $0.bundleIdentifier != nil }
+    }
+
+    /// Whether a client process looks like a helper working for `ownerID`:
+    /// WebKit's GPU/WebContent services, an app's own `…`-prefixed helpers,
+    /// Chromium/Electron "… Helper" processes, and WebKit's "<App> Graphics and
+    /// Media" / "<App> Web Content" processes. A plain command like `afplay`
+    /// started from a terminal is left as its own entry.
+    static func isHelperClient(bundleID: String, name: String, ownerID: String) -> Bool {
+        if bundleID.hasPrefix(ownerID + ".") { return true }
+        if bundleID.hasPrefix("com.apple.WebKit.") { return true }
+        if bundleID.hasPrefix("com.apple.Safari.") { return true }
+        let helperSuffixes = [" Helper", " Helper (Renderer)", " Helper (GPU)", " Helper (Plugin)",
+                              " Graphics and Media", " Web Content", " Networking", " Plugin"]
+        return helperSuffixes.contains { name.hasSuffix($0) }
+    }
+
     static func objects(of object: AudioObjectID, at address: AudioObjectPropertyAddress) -> [AudioObjectID] {
         var address = address
         var size: UInt32 = 0

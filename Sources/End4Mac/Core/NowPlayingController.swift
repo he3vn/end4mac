@@ -17,6 +17,10 @@ enum NowPlayingController {
     }
 
     private typealias GetInfo = @convention(c) (DispatchQueue, @escaping @convention(block) (CFDictionary?) -> Void) -> Void
+    private typealias GetAppCall = @convention(c) (DispatchQueue, @escaping @convention(block) (CFString?) -> Void) -> Void
+    private typealias GetPlayingCall = @convention(c) (DispatchQueue, @escaping @convention(block) (Bool) -> Void) -> Void
+    private typealias GetPIDCall = @convention(c) (DispatchQueue, @escaping @convention(block) (Int32) -> Void) -> Void
+    private typealias RegisterNotifications = @convention(c) (DispatchQueue) -> Void
     private typealias SendCommand = @convention(c) (Int, CFDictionary?) -> Void
     private typealias SetElapsed = @convention(c) (Double) -> Void
 
@@ -37,7 +41,35 @@ enum NowPlayingController {
         return unsafeBitCast(symbol, to: SetElapsed.self)
     }()
 
+    private static let getAppFunction: GetAppCall? = {
+        guard let handle = mediaRemote, let symbol = dlsym(handle, "MRMediaRemoteGetNowPlayingApplicationDisplayID") else { return nil }
+        return unsafeBitCast(symbol, to: GetAppCall.self)
+    }()
+
+    private static let getIsPlayingFunction: GetPlayingCall? = {
+        guard let handle = mediaRemote, let symbol = dlsym(handle, "MRMediaRemoteGetNowPlayingApplicationIsPlaying") else { return nil }
+        return unsafeBitCast(symbol, to: GetPlayingCall.self)
+    }()
+
+    private static let getPIDFunction: GetPIDCall? = {
+        guard let handle = mediaRemote, let symbol = dlsym(handle, "MRMediaRemoteGetNowPlayingApplicationPID") else { return nil }
+        return unsafeBitCast(symbol, to: GetPIDCall.self)
+    }()
+
+    private static let registerNotificationsFunction: RegisterNotifications? = {
+        guard let handle = mediaRemote, let symbol = dlsym(handle, "MRMediaRemoteRegisterForNowPlayingNotifications") else { return nil }
+        return unsafeBitCast(symbol, to: RegisterNotifications.self)
+    }()
+
     private static let queue = DispatchQueue(label: "com.end4mac.nowplaying", qos: .utility)
+    /// MediaRemote only keeps its now-playing state fresh after an app registers for its notifications.
+    nonisolated(unsafe) private static var didRegister = false
+
+    private static func registerIfNeeded() {
+        guard !didRegister, let registerNotificationsFunction else { return }
+        didRegister = true
+        registerNotificationsFunction(queue)
+    }
 
     // MRMediaRemoteCommand values
     private static let commandPlay: Int = 0
@@ -64,61 +96,160 @@ enum NowPlayingController {
             Task { @MainActor in completion(nil) }
             return
         }
+        registerIfNeeded()
         let box = CompletionBox(completion)
+        // Ask all four questions MediaRemote can answer: the track's metadata,
+        // which app is now playing, whether it's playing, and its PID. Safari
+        // (and WebKit apps) sometimes play tab audio without publishing title or
+        // artist, so the app and playing answers let us still show what plays.
         getInfoFunction(queue) { dictionary in
-            guard let dict = dictionary as? [String: Any] else {
-                box.finish(nil)
-                return
-            }
-            let title = (dict["kMRMediaRemoteNowPlayingInfoTitle"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard !title.isEmpty else {
-                box.finish(nil)
-                return
-            }
-            let artist = (dict["kMRMediaRemoteNowPlayingInfoArtist"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let album = (dict["kMRMediaRemoteNowPlayingInfoAlbum"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let rate = (dict["kMRMediaRemoteNowPlayingInfoPlaybackRate"] as? NSNumber)?.doubleValue ?? 0
-            let elapsed = (dict["kMRMediaRemoteNowPlayingInfoElapsedTime"] as? NSNumber)?.doubleValue ?? 0
-            let duration = (dict["kMRMediaRemoteNowPlayingInfoDuration"] as? NSNumber)?.doubleValue ?? 0
-            var artwork = dict["kMRMediaRemoteNowPlayingInfoArtworkData"] as? Data
-            if let data = artwork, data.count > 12_000_000 { artwork = nil }
-            box.finish(NowPlayingInfo(
-                title: title,
-                artist: artist.isEmpty ? album : artist,
-                album: album,
-                isPlaying: rate > 0.001,
-                appName: "",
-                elapsed: max(0, elapsed),
-                duration: max(0, duration),
-                artworkData: artwork
-            ))
+            box.setInfo(dictionary as? [String: Any])
+        }
+        if let getAppFunction {
+            getAppFunction(queue) { value in box.setDisplayID(value as? String) }
+        } else {
+            box.setDisplayID(nil)
+        }
+        if let getIsPlayingFunction {
+            getIsPlayingFunction(queue) { playing in box.setPlaying(playing) }
+        } else {
+            box.setPlaying(nil)
+        }
+        if let getPIDFunction {
+            getPIDFunction(queue) { pid in box.setPID(pid) }
         }
         // MediaRemote occasionally never answers (no player / daemon restart).
-        queue.asyncAfter(deadline: .now() + 1.2) {
-            box.finish(nil)
+        queue.asyncAfter(deadline: .now() + 1.1) {
+            box.finish()
         }
     }
 
+    /// Collects MediaRemote's separate answers and finishes once the essential
+    /// ones are in (or the timeout fires), building the now-playing info.
     private final class CompletionBox: @unchecked Sendable {
         private let lock = NSLock()
-        private var claimed = false
+        private var finished = false
+        private var infoAnswered = false
+        private var info: [String: Any]?
+        private var appAnswered = false
+        private var displayID: String?
+        private var playingAnswered = false
+        private var playing: Bool?
+        private var pid: Int32?
         private let completion: @MainActor @Sendable (NowPlayingInfo?) -> Void
 
         init(_ completion: @escaping @MainActor @Sendable (NowPlayingInfo?) -> Void) {
             self.completion = completion
         }
 
-        func finish(_ info: NowPlayingInfo?) {
+        func setInfo(_ dictionary: [String: Any]?) {
             lock.lock()
-            if claimed {
+            info = dictionary
+            infoAnswered = true
+            let ready = appAnswered && playingAnswered
+            lock.unlock()
+            if ready { finish() }
+        }
+
+        func setDisplayID(_ value: String?) {
+            lock.lock()
+            displayID = value
+            appAnswered = true
+            let ready = infoAnswered && playingAnswered
+            lock.unlock()
+            if ready { finish() }
+        }
+
+        func setPlaying(_ value: Bool?) {
+            lock.lock()
+            playing = value
+            playingAnswered = true
+            let ready = infoAnswered && appAnswered
+            lock.unlock()
+            if ready { finish() }
+        }
+
+        func setPID(_ value: Int32) {
+            lock.lock()
+            pid = value
+            lock.unlock()
+        }
+
+        /// Releases the result once; later calls (timeout, duplicate answers) do nothing.
+        func finish() {
+            lock.lock()
+            if finished {
                 lock.unlock()
                 return
             }
-            claimed = true
+            finished = true
+            let snapshot = (info, displayID, playing, pid)
             lock.unlock()
+            let result = Self.makeInfo(info: snapshot.0, displayID: snapshot.1, playing: snapshot.2, pid: snapshot.3)
             Task { @MainActor in
-                completion(info)
+                completion(result)
             }
+        }
+
+        private static func makeInfo(info: [String: Any]?, displayID: String?, playing: Bool?, pid: Int32?) -> NowPlayingInfo? {
+            let dict = info ?? [:]
+            func clean(_ key: String) -> String {
+                (dict[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            }
+            let title = clean("kMRMediaRemoteNowPlayingInfoTitle")
+            let artist = clean("kMRMediaRemoteNowPlayingInfoArtist")
+            let album = clean("kMRMediaRemoteNowPlayingInfoAlbum")
+            let rate = (dict["kMRMediaRemoteNowPlayingInfoPlaybackRate"] as? NSNumber)?.doubleValue ?? 0
+            let elapsed = (dict["kMRMediaRemoteNowPlayingInfoElapsedTime"] as? NSNumber)?.doubleValue ?? 0
+            let duration = (dict["kMRMediaRemoteNowPlayingInfoDuration"] as? NSNumber)?.doubleValue ?? 0
+            var artwork = dict["kMRMediaRemoteNowPlayingInfoArtworkData"] as? Data
+            if let data = artwork, data.count > 12_000_000 { artwork = nil }
+
+            // Which app is playing: the bundle's display name via its PID when
+            // possible, otherwise whatever MediaRemote reports.
+            var appName = ""
+            if let pid, pid > 0, let app = NSRunningApplication(processIdentifier: pid) {
+                appName = app.localizedName ?? ""
+            }
+            if appName.isEmpty, let displayID, !displayID.isEmpty {
+                if let app = NSWorkspace.shared.runningApplications.first(where: {
+                    $0.bundleIdentifier == displayID || $0.localizedName == displayID
+                }) {
+                    appName = app.localizedName ?? displayID
+                } else {
+                    appName = displayID
+                }
+            }
+
+            let isPlaying = playing ?? (rate > 0.001)
+
+            if title.isEmpty {
+                // Safari and other WebKit apps can play tab audio without giving
+                // MediaRemote a title or artist. If macOS still says an app is
+                // playing, show the app instead of "No media".
+                guard isPlaying, !appName.isEmpty else { return nil }
+                return NowPlayingInfo(
+                    title: appName,
+                    artist: "Audio playing in \(appName)",
+                    album: "",
+                    isPlaying: true,
+                    appName: appName,
+                    elapsed: 0,
+                    duration: 0,
+                    artworkData: artwork
+                )
+            }
+
+            return NowPlayingInfo(
+                title: title,
+                artist: artist.isEmpty ? album : artist,
+                album: album,
+                isPlaying: isPlaying,
+                appName: appName,
+                elapsed: max(0, elapsed),
+                duration: max(0, duration),
+                artworkData: artwork
+            )
         }
     }
 }

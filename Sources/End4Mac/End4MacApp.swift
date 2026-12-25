@@ -15,6 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = SystemMonitor.shared
         ShellWindowManager.shared.start()
+        // Per-app audio mixer for the Sound popup's Apps card (macOS 14.2+).
+        AudioMixer.shared.start()
         if CommandLine.arguments.contains("--test-notification") {
             // Developer hook used to verify the notification card visually.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
@@ -31,6 +33,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Developer hook used to verify each bar dropdown visually.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.9) {
                 BarPopupController.shared.show(kind)
+            }
+        }
+        if CommandLine.arguments.contains("--test-arrange-bar") {
+            // Developer hook used to verify Arrange mode's bar highlight visually.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                ShellState.shared.isArrangingBar = true
             }
         }
         if CommandLine.arguments.contains("--test-focus") {

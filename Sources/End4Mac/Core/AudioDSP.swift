@@ -1,6 +1,8 @@
 // AudioDSP is adapted from StableBar (MIT License, Copyright (c) 2026 Sebastien Graf and Steve Mendes Reis).
 // It runs the per-app volume/boost DSP on CoreAudio's I/O thread.
 
+import Darwin
+
 /// The sound processing an app's tap applies, one stereo frame at a time: its volume and boost, ramped so a change
 /// doesn't click, the ducking fade, loudness leveling and a soft limiter. It runs on CoreAudio's I/O thread, so it
 /// neither allocates nor locks; the tap keeps one in memory allocated once.

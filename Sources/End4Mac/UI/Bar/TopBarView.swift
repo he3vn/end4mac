@@ -52,8 +52,9 @@ struct TopBarView: View {
 
     private let barInk = Color.white.opacity(0.96)
     private let barMuted = Color.white.opacity(0.62)
-    /// Distance between the media pill and the right edge of the screen.
-    private let trailingInset: CGFloat = 8
+    /// Distance between the media pill and the right edge of the screen: 2pt,
+    /// so the pill sits flush against the very edge like the reference bar.
+    private let trailingInset: CGFloat = 2
     private let itemSpacing: CGFloat = 10
 
     var body: some View {

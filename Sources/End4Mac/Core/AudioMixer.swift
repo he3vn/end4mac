@@ -350,6 +350,15 @@ final class AudioMixer {
         perform(state.handle(.requestPermission))
     }
 
+    /// Asks macOS again even when the last preflight said denied, so a person
+    /// who turned End4Mac on in System Settings (or never saw the prompt) can
+    /// retry from the Sound popup or Settings.
+    func retryPermission() {
+        guard Self.isAvailable else { return }
+        perform(state.handle(.permissionChecked(.unknown)))
+        perform(state.handle(.requestPermission))
+    }
+
     func setVolume(_ volume: Double, of app: String) {
         guard Self.isAvailable else { return }
         perform(state.handle(.setVolume(app, volume)))
@@ -489,7 +498,7 @@ final class AudioMixer {
             case let .setProcesses(id, processes):
                 onTaps(failing: state.taps[id].map { (id, $0) }) { taps in
                     guard #available(macOS 14.2, *) else { return }
-                    guard let tap = taps.byApp[id] else { throw MixerError.message("The app's tap isn't running.") }
+                    guard let tap = taps.byApp[id] else { throw MixerError("The app's tap isn't running.") }
                     try tap.setProcesses(processes)
                 }
             case let .setGain(id, gain):
@@ -524,8 +533,9 @@ final class AudioMixer {
             if let stale, taps.byApp[id] !== stale { return }
             let replaced = taps.byApp.removeValue(forKey: id)
             defer { replaced?.stop() }
+            let owner = self
             let tap = try MixerTap(processes: plan.processes, output: plan.output, gain: plan.gain, playing: plan.playing) { failed in
-                Task { @MainActor [weak self] in self?.tapFailed(failed, of: id) }
+                Task { @MainActor in owner?.tapFailed(failed, of: id) }
             }
             taps.byApp[id] = tap
         }
@@ -534,7 +544,7 @@ final class AudioMixer {
     private func tapFailed(_ tap: MixerTap, of id: String) {
         onTaps(failing: state.taps[id].map { (id, $0) }) { taps in
             guard taps.byApp[id] === tap, tap.lastStartFailed else { return }
-            throw MixerError.message("Could not play the app's sound.")
+            throw MixerError("Could not play the app's sound.")
         }
     }
 }
@@ -850,8 +860,4 @@ final class MixerTap: @unchecked Sendable {
             })
         }
     }
-}
-
-private extension MixerError {
-    init(_ message: String) { self.message = message }
 }

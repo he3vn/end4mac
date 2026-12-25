@@ -46,7 +46,10 @@ struct SettingsHubView: View {
                         case .quick:
                             quickTab(theme: theme)
                         case .bar:
+                            barLayoutSection(theme: theme)
                             barAndScreenSection(theme: theme)
+                        case .sound:
+                            soundMixerSection(theme: theme)
                         case .desktop:
                             presetsSection(theme: theme)
                         case .interface:
@@ -502,7 +505,7 @@ struct SettingsHubView: View {
             .toggleStyle(.switch)
 
             Toggle(isOn: $state.lockWidgetPositions) {
-                Label("Lock widget positions", systemImage: "lock")
+                Label(state.lockWidgetPositions ? "Lock widget positions (Free mode off)" : "Lock widget positions (Free mode on)", systemImage: state.lockWidgetPositions ? "lock.fill" : "hand.draw")
                     .font(.system(size: 12))
                     .foregroundStyle(theme.onSurface)
             }
@@ -511,7 +514,7 @@ struct SettingsHubView: View {
             HStack(spacing: 10) {
                 Button {
                     NotificationCenter.default.post(name: .resetWidgetPositions, object: nil)
-                    state.showToast(title: "Widget positions reset", subtitle: "Columns returned to their default spots", icon: "arrow.counterclockwise")
+                    state.showToast(title: "Widget positions reset", subtitle: "Every widget is back at its default spot", icon: "arrow.counterclockwise")
                 } label: {
                     Label("Reset widget positions", systemImage: "arrow.counterclockwise")
                         .font(.system(size: 11, weight: .medium))
@@ -523,9 +526,10 @@ struct SettingsHubView: View {
                 }
                 .buttonStyle(.plain)
 
-                Text("Hover a widget column and drag the grip at its top-right to move it. Positions are saved automatically.")
+                Text("With Free mode on, drag any widget on its own — the whole CPU, RAM, Battery, Clock, Media, Weather, User Card, World Clock or Image Converter card — from anywhere on it or its top-right grip. Positions persist; lock them when you like the layout.")
                     .font(.system(size: 10.5))
                     .foregroundStyle(theme.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Divider().opacity(0.15)
@@ -573,6 +577,327 @@ struct SettingsHubView: View {
         }
         .padding(16)
         .glassCard(theme: theme, cornerRadius: 18)
+    }
+
+    // MARK: - Bar item arrangement
+
+    private func barLayoutSection(theme: MaterialTheme) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("Bar Items", systemImage: "arrow.left.and.right")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(theme.onSurface)
+
+            Text("Every item in End4Mac’s own bar can be moved sideways inside the bar: battery, volume, mic, Wi‑Fi, Bluetooth, notifications, the dotted leaders, Desktop/Workspace, weather, Focus timer, date, input source, settings gear and the media pill. Items stay inside the bar area and keep their vertical spot, and the right-most spot is the media pill flush with the screen edge.")
+                .font(.system(size: 11))
+                .foregroundStyle(theme.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 10) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        state.isArrangingBar.toggle()
+                    }
+                    if state.isArrangingBar {
+                        state.showToast(title: "Arrange bar items", subtitle: "Drag any item sideways, then click the checkmark", icon: "arrow.left.and.right")
+                    }
+                } label: {
+                    Label(state.isArrangingBar ? "Done arranging" : "Arrange bar items", systemImage: state.isArrangingBar ? "checkmark" : "hand.draw")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(state.isArrangingBar ? theme.primary : theme.surfaceContainerHigh)
+                        .foregroundStyle(state.isArrangingBar ? theme.onPrimary : theme.onSurface)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    state.resetBarItemPositions()
+                    state.showToast(title: "Bar arrangement reset", subtitle: "All bar items returned to their default spots", icon: "arrow.counterclockwise")
+                } label: {
+                    Label("Reset bar arrangement", systemImage: "arrow.counterclockwise")
+                        .font(.system(size: 11, weight: .medium))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(theme.surfaceContainerHigh)
+                        .foregroundStyle(theme.onSurface)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Text(state.isArrangingBar ? "Arrange mode is on: drag items in the bar, then press ✓ (or right-click the gear)." : "You can also right-click the gear in the bar and choose Arrange Bar Items…")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(theme.onSurfaceVariant)
+            }
+
+            if !state.barItemPositions.isEmpty {
+                Text("\(state.barItemPositions.count) item\(state.barItemPositions.count == 1 ? "" : "s") moved from the default layout.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(theme.onSurfaceVariant)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(theme: theme, cornerRadius: 18)
+    }
+
+    // MARK: - Sound › per-app mixer settings
+
+    private func soundMixerSection(theme: MaterialTheme) -> some View {
+        let mixer = AudioMixer.shared
+        let apps = mixer.shownApps
+        return VStack(alignment: .leading, spacing: 14) {
+            Label("Apps Sound Mixer", systemImage: "speaker.wave.2")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(theme.onSurface)
+
+            if mixer.isAvailable {
+                Text("The Sound popup lists every app that is playing sound, each with its own volume, mute and open button, plus any apps you add here. Drag an app’s slider past the 100% notch to boost it up to 300% with a soft limiter. End4Mac changes an app’s sound with a CoreAudio process tap; it records nothing.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(permissionColor(mixer.state.permission))
+                        .frame(width: 8, height: 8)
+                    Text(permissionText(mixer.state.permission))
+                        .font(.system(size: 11))
+                        .foregroundStyle(theme.onSurface)
+                    Spacer()
+                    if mixer.state.permission != .allowed {
+                        Button {
+                            mixer.retryPermission()
+                        } label: {
+                            Label(mixer.state.permission == .unknown ? "Allow access" : "Ask again", systemImage: "checkmark.shield")
+                                .font(.system(size: 11, weight: .medium))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(theme.surfaceContainerHigh)
+                                .foregroundStyle(theme.onSurface)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Ask macOS for System Audio Recording permission")
+                        if mixer.state.permission == .denied {
+                            Button {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            } label: {
+                                Label("Open Privacy Settings", systemImage: "gearshape")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(theme.surfaceContainerHigh)
+                                    .foregroundStyle(theme.onSurface)
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                Divider().opacity(0.15)
+
+                Text("Apps in the Sound popup")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.onSurface)
+
+                if apps.isEmpty {
+                    Text("No apps yet. Add an app below (or play sound in one) and it will show up in the Sound popup’s Apps card.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(theme.onSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    VStack(spacing: 8) {
+                        ForEach(apps) { app in
+                            mixerSettingRow(app: app, mixer: mixer, theme: theme)
+                        }
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    Menu {
+                        let shownIDs = Set(apps.map(\.id))
+                        let running = NSWorkspace.shared.runningApplications
+                            .filter { $0.activationPolicy == .regular }
+                            .filter { app in
+                                guard let id = app.bundleIdentifier else { return false }
+                                return !shownIDs.contains(id)
+                            }
+                            .sorted { ($0.localizedName ?? "").localizedCaseInsensitiveCompare($1.localizedName ?? "") == .orderedAscending }
+                        if running.isEmpty {
+                            Text("Every running app is already listed")
+                        } else {
+                            Section("Running Apps") {
+                                ForEach(running, id: \.bundleIdentifier) { app in
+                                    Button {
+                                        guard let id = app.bundleIdentifier else { return }
+                                        state.pinMixerApp(bundleID: id, name: app.localizedName ?? id, path: app.bundleURL?.path)
+                                    } label: {
+                                        Label(app.localizedName ?? "App", systemImage: "app")
+                                    }
+                                }
+                            }
+                        }
+                        Divider()
+                        Button {
+                            pickMixerApp()
+                        } label: {
+                            Label("Choose App…", systemImage: "folder")
+                        }
+                    } label: {
+                        Label("Add app", systemImage: "plus")
+                            .font(.system(size: 11, weight: .semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(theme.primary)
+                            .foregroundStyle(theme.onPrimary)
+                            .clipShape(Capsule())
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+
+                    Text("Apps you add are pinned to the Sound popup and stay listed even when they are quiet, so you can open them with one click.")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(theme.onSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+            } else {
+                Text("Per-app volume needs macOS 14.2 or later with CoreAudio process taps. On this Mac the Sound popup shows the system volume, microphone and now-playing controls only.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Text("In the Sound popup, each app row has its icon, name, boost badge, white volume slider with a percent label, a mute button and a circle button that brings the app to the front or opens it. Use the plus button in the Apps card (or Add app here) to pin running apps or choose any app from Applications; right-click a row to remove a pinned app, reset its volume or pick its output device.")
+                .font(.system(size: 10.5))
+                .foregroundStyle(theme.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(theme: theme, cornerRadius: 18)
+    }
+
+    private func permissionColor(_ permission: MixerState.Permission) -> Color {
+        switch permission {
+        case .allowed: return .green
+        case .denied: return .red
+        case .asking: return .yellow
+        case .unknown: return .gray
+        }
+    }
+
+    private func permissionText(_ permission: MixerState.Permission) -> String {
+        switch permission {
+        case .allowed: return "System Audio Recording allowed"
+        case .denied: return "System Audio Recording is off for End4Mac"
+        case .asking: return "Waiting for System Audio Recording permission…"
+        case .unknown: return "System Audio Recording not requested yet"
+        }
+    }
+
+    private func mixerSettingRow(app: MixerState.App, mixer: AudioMixer, theme: MaterialTheme) -> some View {
+        let setting = mixer.state.setting(app.id)
+        let pinned = state.mixerPinnedApps.first { $0.bundleID == app.id || $0.name == app.name }
+        let icon: NSImage = {
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.id) {
+                return NSWorkspace.shared.icon(forFile: url.path)
+            }
+            return NSWorkspace.shared.icon(for: .application)
+        }()
+        return HStack(spacing: 10) {
+            Image(nsImage: icon)
+                .resizable()
+                .frame(width: 22, height: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(app.name)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(theme.onSurface)
+                    if app.playing {
+                        Text("playing")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(theme.onPrimary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(theme.primary))
+                    }
+                    if pinned != nil {
+                        Text("pinned")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(theme.onSurface)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(theme.surfaceContainerHigh))
+                    }
+                    if setting.boost > 1.01 {
+                        Text("boost \(Int((setting.boost * 100).rounded()))%")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(theme.onSurface)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(theme.surfaceContainerHigh))
+                    }
+                }
+                Text("\(Int((setting.muted ? 0 : setting.volume * setting.boost * 100).rounded()))% • \(setting.muted ? "muted" : "volume")\(mixer.state.outputs.first { $0.uid == setting.output }.map { " • \($0.name)" } ?? "")")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(theme.onSurfaceVariant)
+            }
+            Spacer(minLength: 8)
+            Button {
+                MixerAppLauncher.open(bundleID: app.id, name: app.name, path: pinned?.path)
+            } label: {
+                Label(MixerAppLauncher.isRunning(app.id) ? "Open" : "Launch", systemImage: "arrow.up.forward.app")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(theme.surfaceContainerHigh)
+                    .foregroundStyle(theme.onSurface)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            if pinned != nil {
+                Button {
+                    state.unpinMixerApp(bundleID: pinned?.bundleID ?? app.id)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(theme.onSurfaceVariant)
+                        .frame(width: 24, height: 24)
+                        .background(theme.surfaceContainerHigh)
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Remove \(app.name) from the pinned mixer apps")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(theme.surfaceContainerHigh.opacity(0.6))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func pickMixerApp() {
+        let panel = NSOpenPanel()
+        panel.title = "Add an App to the Sound Mixer"
+        panel.prompt = "Add App"
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let bundle = Bundle(url: url)
+        let id = bundle?.bundleIdentifier ?? url.deletingPathExtension().lastPathComponent
+        let name = bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+            ?? bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String
+            ?? url.deletingPathExtension().lastPathComponent
+        state.pinMixerApp(bundleID: id, name: name, path: url.path)
     }
 
     private func worldClockSection(theme: MaterialTheme) -> some View {

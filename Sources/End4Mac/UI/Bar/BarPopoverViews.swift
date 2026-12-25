@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - StableBar "end4mac" theme popup tokens
 // Mirrors the live StableBar popup styling on this Mac:
@@ -501,6 +502,8 @@ struct StableBatteryGlyph: View {
 struct SoundPopup: View {
     var monitor = SystemMonitor.shared
     var quick = QuickSystem.shared
+    var mixer = AudioMixer.shared
+    var state = ShellState.shared
     @State private var hoveringTrack = false
 
     private var volumeBinding: Binding<Double> {
@@ -629,6 +632,12 @@ struct SoundPopup: View {
                 }
             }
 
+            // Per-app mixer, like StableBar's Sound details: every app that
+            // plays sound (plus the apps pinned here) gets its own volume.
+            if mixer.isAvailable {
+                SoundAppsCard(mixer: mixer, state: state)
+            }
+
             PopupSoundLink(title: "Sound Settings…") {
                 quick.openSoundSettings()
                 BarPopupController.shared.dismiss()
@@ -638,7 +647,387 @@ struct SoundPopup: View {
         .padding(.vertical, PopupStyle.vPad)
         .onAppear {
             quick.refresh(full: true)
+            mixer.start()
         }
+        .onChange(of: mixer.state.permission) { _, _ in
+            BarPopupController.shared.refreshLayout()
+        }
+        .onChange(of: mixer.state.apps) { _, _ in
+            BarPopupController.shared.refreshLayout()
+        }
+        .onChange(of: state.mixerPinnedApps) { _, _ in
+            BarPopupController.shared.refreshLayout()
+        }
+    }
+}
+
+// MARK: - Sound › Apps mixer card
+
+/// The Sound popup's Apps card: one row per audio app with its icon, name,
+/// optional boost badge, white volume slider (past a 100% detent into boost),
+/// percent label, mute button and a button that opens the app. The plus menu
+/// adds running apps or any app from Applications; pinned apps stay listed.
+private struct SoundAppsCard: View {
+    @Bindable var mixer: AudioMixer
+    @Bindable var state: ShellState
+    @State private var hoveringAdd = false
+
+    private var apps: [MixerState.App] { mixer.shownApps }
+
+    var body: some View {
+        let permission = mixer.state.permission
+        PopupCard(spacing: 12) {
+            HStack(spacing: 6) {
+                PopupCardTitle(title: "Apps", detail: nil)
+                Spacer(minLength: 4)
+                addMenu
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                if apps.isEmpty {
+                    Text("No app is playing sound")
+                        .font(.system(size: 12))
+                        .foregroundStyle(PopupStyle.foreground.opacity(PopupStyle.muted))
+                } else if apps.count > 5 {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        appRows
+                    }
+                    .frame(height: CGFloat(apps.count) * 48 - 10)
+                } else {
+                    appRows
+                }
+
+                switch permission {
+                case .denied:
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Allow End4Mac under System Audio Recording to change each app’s sound.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(PopupStyle.foreground.opacity(PopupStyle.muted))
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 6) {
+                            PopupSoundLink(title: "Ask Again") {
+                                mixer.retryPermission()
+                            }
+                            Text("·").foregroundStyle(PopupStyle.foreground.opacity(0.35))
+                            PopupSoundLink(title: "Privacy Settings…") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                        }
+                        .padding(.leading, -4)
+                    }
+                case .unknown where !apps.isEmpty:
+                    Text("Changing an app asks for System Audio Recording.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(PopupStyle.foreground.opacity(PopupStyle.muted))
+                        .fixedSize(horizontal: false, vertical: true)
+                default:
+                    EmptyView()
+                }
+            }
+        }
+    }
+
+    private var appRows: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(apps) { app in
+                SoundAppRow(app: app, mixer: mixer, state: state)
+            }
+        }
+    }
+
+    private var addMenu: some View {
+        Menu {
+            let shownIDs = Set(apps.map(\.id))
+            let running = NSWorkspace.shared.runningApplications
+                .filter { $0.activationPolicy == .regular }
+                .filter { app in
+                    guard let id = app.bundleIdentifier else { return false }
+                    return !shownIDs.contains(id)
+                }
+                .sorted { ($0.localizedName ?? "") .localizedCaseInsensitiveCompare($1.localizedName ?? "") == .orderedAscending }
+            if running.isEmpty {
+                Text("Every running app is already listed")
+            } else {
+                Section("Running Apps") {
+                    ForEach(running, id: \.bundleIdentifier) { app in
+                        Button {
+                            guard let id = app.bundleIdentifier else { return }
+                            state.pinMixerApp(bundleID: id, name: app.localizedName ?? id, path: app.bundleURL?.path)
+                        } label: {
+                            Label(app.localizedName ?? "App", image: "app")
+                        }
+                    }
+                }
+            }
+            Divider()
+            Button {
+                chooseApp()
+            } label: {
+                Label("Choose App…", systemImage: "folder")
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "plus")
+                    .font(.system(size: 10, weight: .bold))
+                Text("Add App")
+                    .font(.system(size: 11, weight: .semibold))
+            }
+            .foregroundStyle(PopupStyle.accent)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                Capsule().fill(PopupStyle.foreground.opacity(hoveringAdd ? 0.16 : 0.08))
+            )
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .onHover { hoveringAdd = $0 }
+        .help("Pin an app to the mixer so it always appears here")
+    }
+
+    /// Lets the person pick any .app bundle (not only running ones) and pins it.
+    private func chooseApp() {
+        let panel = NSOpenPanel()
+        panel.title = "Add an App to the Sound Mixer"
+        panel.prompt = "Add App"
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let bundle = Bundle(url: url)
+        let id = bundle?.bundleIdentifier ?? url.deletingPathExtension().lastPathComponent
+        let name = bundle?.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+            ?? bundle?.object(forInfoDictionaryKey: "CFBundleName") as? String
+            ?? url.deletingPathExtension().lastPathComponent
+        state.pinMixerApp(bundleID: id, name: name, path: url.path)
+    }
+}
+
+/// One app row in the Sound popup's Apps card.
+private struct SoundAppRow: View {
+    let app: MixerState.App
+    @Bindable var mixer: AudioMixer
+    @Bindable var state: ShellState
+    @State private var hoveringOpen = false
+
+    private var setting: MixerState.Setting { mixer.state.setting(app.id) }
+    private var isPinned: Bool { state.mixerPinnedApps.contains { $0.bundleID == app.id || $0.name == app.name } }
+    private var muted: Bool { setting.muted }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                MixerAppIcon(bundleID: app.id, name: app.name, size: 18)
+                Text(app.name)
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                if app.playing {
+                    PopupEqualizer(playing: true, height: 9)
+                        .fixedSize()
+                }
+                if setting.boost > 1.01 {
+                    boostBadge
+                }
+                Spacer(minLength: 4)
+                if isPinned && !app.playing {
+                    Text("Pinned")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(PopupStyle.foreground.opacity(0.45))
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: setting.boost > 1.01)
+            HStack(spacing: 8) {
+                MixerMiniSlider(volume: setting.volume, boost: setting.boost, muted: muted) { volume, boost in
+                    if volume != setting.volume { mixer.setVolume(volume, of: app.id) }
+                    if abs(boost - setting.boost) > 0.0001 { mixer.setBoost(boost, of: app.id) }
+                }
+                StableRoundButton(
+                    symbol: "speaker.slash.fill",
+                    active: muted,
+                    size: 24,
+                    help: muted ? "Unmute \(app.name)" : "Mute \(app.name)"
+                ) {
+                    mixer.setMuted(!muted, of: app.id)
+                }
+                openButton
+            }
+            .disabled(mixer.state.permission == .denied)
+        }
+        .contextMenu {
+            if isPinned {
+                Button("Remove from Apps") {
+                    state.unpinMixerApp(bundleID: app.id)
+                }
+            }
+            Button("Reset to macOS Volume") {
+                mixer.reset(app.id)
+            }
+            Menu("Output") {
+                Button("Default Output") { mixer.setOutput(nil, of: app.id) }
+                ForEach(mixer.state.outputs, id: \.uid) { device in
+                    Button(device.name) { mixer.setOutput(device.uid, of: app.id) }
+                }
+            }
+            Divider()
+            Button("Open \(app.name)") { openApp() }
+        }
+    }
+
+    private var boostBadge: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "bolt.fill")
+                .font(.system(size: 8.5, weight: .semibold))
+            Text("\(Int((setting.boost * 100).rounded()))%")
+                .font(.system(size: 9.5, weight: .semibold))
+                .monospacedDigit()
+        }
+        .foregroundStyle(PopupStyle.accent)
+        .padding(.horizontal, 5.5)
+        .padding(.vertical, 1.5)
+        .background(Capsule().fill(PopupStyle.accent.opacity(0.15)))
+        .fixedSize()
+        .help("Boosted past 100% with a soft limiter so it doesn’t clip")
+    }
+
+    private var openButton: some View {
+        Button {
+            openApp()
+        } label: {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(PopupStyle.foreground.opacity(hoveringOpen ? 0.18 : 0.10))
+                Image(systemName: MixerAppLauncher.isRunning(app.id) ? "arrow.up.forward.app.fill" : "arrow.up.forward.app")
+                    .font(.system(size: 24 * 0.4, weight: .semibold))
+                    .foregroundStyle(PopupStyle.foreground)
+            }
+            .frame(width: 24, height: 24)
+            .scaleEffect(hoveringOpen ? 1.05 : 1)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hoveringOpen = $0 }
+        .help(MixerAppLauncher.isRunning(app.id) ? "Bring \(app.name) to the front" : "Open \(app.name)")
+    }
+
+    private func openApp() {
+        let pinnedPath = state.mixerPinnedApps.first { $0.bundleID == app.id || $0.name == app.name }?.path
+        MixerAppLauncher.open(bundleID: app.id, name: app.name, path: pinnedPath)
+    }
+}
+
+/// App icon for a mixer row: the app's real icon when it can be found,
+/// otherwise a generic app glyph.
+private struct MixerAppIcon: View {
+    let bundleID: String
+    let name: String
+    let size: CGFloat
+
+    var body: some View {
+        Image(nsImage: Self.icon(bundleID: bundleID, name: name))
+            .resizable()
+            .interpolation(.high)
+            .frame(width: size, height: size)
+    }
+
+    private static func icon(bundleID: String, name: String) -> NSImage {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            return NSWorkspace.shared.icon(forFile: url.path)
+        }
+        if let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleID }) {
+            return running.icon ?? NSWorkspace.shared.icon(for: .application)
+        }
+        return NSWorkspace.shared.icon(for: .application)
+    }
+}
+
+/// Opens (or brings to the front) an app listed in the Sound mixer.
+enum MixerAppLauncher {
+    static func isRunning(_ bundleID: String) -> Bool {
+        NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == bundleID }
+    }
+
+    static func open(bundleID: String, name: String, path: String? = nil) {
+        if let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleID }) {
+            app.activate(options: [.activateAllWindows])
+            return
+        }
+        let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+            ?? (path.map { URL(fileURLWithPath: $0) })
+        if let url, FileManager.default.fileExists(atPath: url.path) {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+}
+
+/// Mini volume slider for an app row: 20pt tall, white fill, with the unity
+/// (100%) detent at 70% and a percent label on its trailing side. Dragging
+/// past the detent boosts the app up to 300%.
+private struct MixerMiniSlider: View {
+    let volume: Double
+    let boost: Double
+    let muted: Bool
+    let onChange: (_ volume: Double, _ boost: Double) -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let height: CGFloat = 20
+            let cap = min(height, width / 2)
+            let position = muted ? 0 : MixerSliderScale.position(volume: volume, boost: boost)
+            let fillWidth = cap + (width - cap) * CGFloat(position)
+            let boostX = cap + MixerSliderScale.unity * (width - cap)
+            let boosted = !muted && position > MixerSliderScale.unity + 0.001
+            let atUnity = !muted && abs(position - MixerSliderScale.unity) < 0.001
+            let percent = Int(((muted ? 0 : volume * boost) * 100).rounded())
+
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: height / 2)
+                    .fill(PopupStyle.foreground.opacity(hovering ? 0.16 : 0.12))
+                RoundedRectangle(cornerRadius: height / 2)
+                    .fill(PopupStyle.accent.opacity(muted ? 0.32 : 1))
+                    .frame(width: max(height, fillWidth))
+
+                // 100% detent mark.
+                RoundedRectangle(cornerRadius: 0.75)
+                    .fill(boosted ? PopupStyle.accentText.opacity(0.5) : PopupStyle.foreground.opacity(atUnity ? 0.65 : 0.35))
+                    .frame(width: atUnity ? 2 : 1.2, height: height * (atUnity ? 0.6 : 0.42))
+                    .offset(x: boostX - (atUnity ? 1 : 0.6))
+
+                Text("\(percent)%")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(
+                        muted ? Color.white.opacity(0.5)
+                            : (boosted || atUnity ? PopupStyle.accentText.opacity(boosted ? 0.85 : 0.75) : Color.white.opacity(0.55))
+                    )
+                    .frame(width: width - 8, alignment: .trailing)
+                    .offset(x: -4)
+            }
+            .frame(width: width, height: height)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        let x = max(0, min(width, drag.location.x))
+                        let raw = (x - cap / 2) / max(width - cap, 1)
+                        let choice = MixerSliderScale.setting(at: Double(raw))
+                        onChange(choice.volume, choice.boost)
+                    }
+            )
+        }
+        .frame(height: 20)
+        .help("\(Int(((muted ? 0 : volume * boost) * 100).rounded()))% — drag past the notch to boost")
+        .accessibilityLabel("App volume")
+        .accessibilityValue("\(Int(((muted ? 0 : volume * boost) * 100).rounded()))%")
     }
 }
 

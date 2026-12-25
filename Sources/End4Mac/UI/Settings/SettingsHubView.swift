@@ -47,6 +47,7 @@ struct SettingsHubView: View {
                             quickTab(theme: theme)
                         case .bar:
                             barLayoutSection(theme: theme)
+                            barShortcutsSection(theme: theme)
                             barAndScreenSection(theme: theme)
                         case .sound:
                             soundMixerSection(theme: theme)
@@ -587,7 +588,7 @@ struct SettingsHubView: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(theme.onSurface)
 
-            Text("Every item in End4Mac’s own bar has a fixed, numbered spot: battery, volume, mic, Wi‑Fi, Bluetooth, notifications, the dotted leaders, Desktop/Workspace, weather, Focus timer, date, input source, settings gear and the media pill. In Arrange mode each item shows its spot number; drag an item and it snaps to the nearest spot and swaps places with whatever is there. Nothing floats freely — items only ever land on those pre-determined spots, the right-most one being the media pill flush with the screen edge.")
+            Text("Every item in End4Mac’s own bar has a fixed, numbered spot: battery, volume, mic, Wi‑Fi, Bluetooth, notifications, the dotted leaders, Desktop/Workspace, weather, the shortcut strip (Pomodoro by default), date, input source, settings gear and the media pill. In Arrange mode each item shows its spot number; drag an item and it snaps to the nearest spot and swaps places with whatever is there. Nothing floats freely — items only ever land on those pre-determined spots, the right-most one being the media pill flush with the screen edge.")
                 .font(.system(size: 11))
                 .foregroundStyle(theme.onSurfaceVariant)
                 .fixedSize(horizontal: false, vertical: true)
@@ -598,7 +599,7 @@ struct SettingsHubView: View {
                         state.isArrangingBar.toggle()
                     }
                     if state.isArrangingBar {
-                        state.showToast(title: "Arrange bar items", subtitle: "Drag any item sideways, then click the checkmark", icon: "arrow.left.and.right")
+                        state.showToast(title: "Arrange bar items", subtitle: "Drag an item to the spot number you want, then click the checkmark", icon: "arrow.left.and.right")
                     }
                 } label: {
                     Label(state.isArrangingBar ? "Done arranging" : "Arrange bar items", systemImage: state.isArrangingBar ? "checkmark" : "hand.draw")
@@ -639,6 +640,230 @@ struct SettingsHubView: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(theme: theme, cornerRadius: 18)
+    }
+
+    // MARK: - Bar shortcuts (the middle strip)
+
+    private func barShortcutsSection(theme: MaterialTheme) -> some View {
+        let shortcuts = state.barShortcuts
+        return VStack(alignment: .leading, spacing: 14) {
+            Label("Bar Shortcuts", systemImage: "square.grid.2x2")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(theme.onSurface)
+
+            Text("The strip in the middle of the bar — between weather and date — is yours to fill. Add apps and their real icons show up in the bar; click one to open the app. Or add built-in shortcuts: Pomodoro (the five-dot 25-minute focus timer; click starts or pauses, right-click resets), Media play/pause, Lock Screen, Mission Control and End4Mac Settings. Up to \(ShellState.maximumBarShortcuts) shortcuts, in the order listed here. By default the strip holds only Pomodoro, so the bar looks exactly like the reference. Right-click any shortcut in the bar to add or remove one quickly.")
+                .font(.system(size: 11))
+                .foregroundStyle(theme.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if shortcuts.isEmpty {
+                Text("No shortcuts yet — the bar shows a small + button in the strip’s spot until you add one below.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(Array(shortcuts.enumerated()), id: \.element.id) { index, shortcut in
+                        barShortcutSettingRow(shortcut, index: index, count: shortcuts.count, theme: theme)
+                    }
+                }
+            }
+
+            HStack(spacing: 10) {
+                Menu {
+                    let existing = Set(shortcuts.map(\.id))
+                    let running = ShortcutApp.runningApps(excluding: existing)
+                    if running.isEmpty {
+                        Text("All running apps are already in the bar")
+                    } else {
+                        Section("Running Apps") {
+                            ForEach(running) { app in
+                                Button {
+                                    state.addBarShortcut(BarShortcut(kind: .app, bundleID: app.bundleID, name: app.name))
+                                } label: {
+                                    Label {
+                                        Text(app.name)
+                                    } icon: {
+                                        Image(nsImage: app.icon)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Divider()
+                    Button {
+                        state.chooseShortcutApps()
+                    } label: {
+                        Label("Choose App…", systemImage: "folder")
+                    }
+                } label: {
+                    Label("Add App", systemImage: "plus")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(theme.primary)
+                        .foregroundStyle(theme.onPrimary)
+                        .clipShape(Capsule())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+
+                Menu {
+                    let present = Set(shortcuts.filter { $0.kind.isBuiltin }.map(\.kind))
+                    ForEach(BarShortcut.Kind.builtins.filter { !present.contains($0) }) { kind in
+                        Button {
+                            state.addBarShortcut(BarShortcut(kind: kind))
+                        } label: {
+                            Label(kind.title, systemImage: kind.symbol)
+                        }
+                    }
+                    if present.count == BarShortcut.Kind.builtins.count {
+                        Text("All built-in shortcuts are already in the bar")
+                    }
+                } label: {
+                    Label("Add Shortcut", systemImage: "bolt")
+                        .font(.system(size: 11, weight: .medium))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(theme.surfaceContainerHigh)
+                        .foregroundStyle(theme.onSurface)
+                        .clipShape(Capsule())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+
+                Button {
+                    state.resetBarShortcuts()
+                    state.showToast(title: "Bar shortcuts reset", subtitle: "The strip shows the Pomodoro timer again", icon: "arrow.counterclockwise")
+                } label: {
+                    Label("Reset to Pomodoro", systemImage: "arrow.counterclockwise")
+                        .font(.system(size: 11, weight: .medium))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(theme.surfaceContainerHigh)
+                        .foregroundStyle(theme.onSurface)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Spacer(minLength: 0)
+                Text("\(shortcuts.count)/\(ShellState.maximumBarShortcuts)")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(theme.onSurfaceVariant)
+            }
+
+            Text("Apps are launched (or brought to the front with all their windows) when clicked. Pomodoro runs in the bar: five 5-minute dots fill as the 25-minute session counts down. Everything is saved automatically and the bar re-centres itself when the strip grows or shrinks.")
+                .font(.system(size: 10.5))
+                .foregroundStyle(theme.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(theme: theme, cornerRadius: 18)
+    }
+
+    private func barShortcutSettingRow(_ shortcut: BarShortcut, index: Int, count: Int, theme: MaterialTheme) -> some View {
+        HStack(spacing: 10) {
+            if shortcut.kind == .app {
+                Image(nsImage: ShortcutApp.icon(for: shortcut))
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 22, height: 22)
+                    .clipShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+                    .frame(width: 28, height: 26)
+            } else {
+                ZStack {
+                    Circle().fill(theme.surfaceContainerHigh).frame(width: 26, height: 26)
+                    Image(systemName: shortcut.kind.symbol)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(theme.onSurface)
+                }
+                .frame(width: 28, height: 26)
+            }
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(shortcutTitle(shortcut))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(theme.onSurface)
+                    .lineLimit(1)
+                Text(shortcutDetail(shortcut))
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(theme.onSurfaceVariant)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+
+            HStack(spacing: 6) {
+                Button {
+                    state.moveBarShortcut(id: shortcut.id, by: -1)
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 10, weight: .bold))
+                        .frame(width: 24, height: 24)
+                        .background(theme.surfaceContainerHigh)
+                        .foregroundStyle(theme.onSurface)
+                        .clipShape(Circle())
+                        .opacity(index == 0 ? 0.35 : 1)
+                }
+                .buttonStyle(.plain)
+                .disabled(index == 0)
+                .help("Move left in the bar")
+
+                Button {
+                    state.moveBarShortcut(id: shortcut.id, by: 1)
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .frame(width: 24, height: 24)
+                        .background(theme.surfaceContainerHigh)
+                        .foregroundStyle(theme.onSurface)
+                        .clipShape(Circle())
+                        .opacity(index == count - 1 ? 0.35 : 1)
+                }
+                .buttonStyle(.plain)
+                .disabled(index == count - 1)
+                .help("Move right in the bar")
+
+                Button {
+                    state.removeBarShortcut(id: shortcut.id)
+                } label: {
+                    Label("Remove", systemImage: "trash")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(theme.surfaceContainerHigh)
+                        .foregroundStyle(theme.onSurface)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Remove from the bar")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(theme.surfaceContainerHigh.opacity(0.55))
+        )
+    }
+
+    private func shortcutTitle(_ shortcut: BarShortcut) -> String {
+        shortcut.kind == .app ? ShortcutApp.displayName(shortcut) : shortcut.kind.title
+    }
+
+    private func shortcutDetail(_ shortcut: BarShortcut) -> String {
+        switch shortcut.kind {
+        case .pomodoro: return "Five-dot 25-minute focus timer • click starts or pauses, right-click resets"
+        case .media: return "Plays or pauses whatever media is playing"
+        case .lockScreen: return "Locks the screen"
+        case .missionControl: return "Opens Mission Control"
+        case .settings: return "Opens End4Mac Settings"
+        case .app: return "App shortcut • click its icon in the bar to open it"
+        }
     }
 
     // MARK: - Sound › per-app mixer settings

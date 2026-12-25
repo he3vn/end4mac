@@ -352,7 +352,7 @@ struct TopBarView: View {
         case .weather:
             weatherItem
         case .focus:
-            focusDots
+            shortcutsItem
         case .date:
             dateItem
         case .input:
@@ -470,8 +470,7 @@ struct TopBarView: View {
 
     private var workspaceItem: some View {
         Button {
-            guard !state.isArrangingBar else { return }
-            openPopup(.workspaces)
+            if !state.isArrangingBar { quick.openMissionControl() }
         } label: {
             VStack(alignment: .leading, spacing: -1) {
                 Text("Desktop")
@@ -484,25 +483,7 @@ struct TopBarView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .barPopupAnchor(.workspaces)
-        .contextMenu {
-            ForEach(spaces.workspaces) { workspace in
-                Button {
-                    if !workspace.isActive { _ = spaces.switchTo(index: workspace.number) }
-                } label: {
-                    Text(workspace.isActive ? "Workspace \(workspace.number)  ✓" : "Workspace \(workspace.number)")
-                }
-                .disabled(workspace.isActive)
-            }
-            Divider()
-            Button("Refresh Workspaces") {
-                spaces.refreshDetails()
-            }
-            Button("Open Mission Control…") {
-                quick.openMissionControl()
-            }
-        }
-        .help("Workspaces • click to switch Desktops, right-click for the list")
+        .help("Mission Control")
     }
 
     private var weatherItem: some View {
@@ -635,7 +616,9 @@ struct TopBarView: View {
         return "Focus timer • click to start a 25-minute session"
     }
 
-    private var focusDots: some View {
+    /// The Pomodoro shortcut: the five 5-minute dots plus countdown (the
+    /// original centre of the bar). Click starts/pauses, right-click resets.
+    private var pomodoroShortcut: some View {
         Button {
             if !state.isArrangingBar { focus.toggle() }
         } label: {
@@ -664,8 +647,168 @@ struct TopBarView: View {
             Button("Reset Focus") {
                 focus.reset()
             }
+            Button("Remove Pomodoro from Bar") {
+                state.removeBarShortcut(id: BarShortcut(kind: .pomodoro).id)
+            }
+            Divider()
+            shortcutAddMenuItems
         }
         .help(focusStatusText)
+    }
+
+    // MARK: - Shortcut strip (customizable: apps, Pomodoro and other tools)
+
+    /// The middle strip between weather and date. It defaults to the five-dot
+    /// Pomodoro timer, and can hold any mix of apps (shown with their real
+    /// icons) and built-in shortcuts. Right-click it — or use Settings → Bar —
+    /// to add or remove shortcuts.
+    @ViewBuilder
+    private var shortcutsItem: some View {
+        if state.barShortcuts.isEmpty {
+            Button {
+                guard !state.isArrangingBar else { return }
+                BarPopupController.shared.dismiss(animated: false)
+                state.selectedSettingsTab = .bar
+                state.showSettingsWindow = true
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(0.78))
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(Color.white.opacity(0.10)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .contextMenu { shortcutAddMenuItems }
+            .help("No shortcuts yet — click to customize, or right-click to add apps and shortcuts")
+        } else {
+            HStack(spacing: 9) {
+                ForEach(state.barShortcuts) { shortcut in
+                    shortcutItem(shortcut)
+                }
+            }
+            .contentShape(Rectangle())
+            .contextMenu { shortcutAddMenuItems }
+            .help("Bar shortcuts — right-click to add apps, Pomodoro or other shortcuts")
+        }
+    }
+
+    @ViewBuilder
+    private func shortcutItem(_ shortcut: BarShortcut) -> some View {
+        switch shortcut.kind {
+        case .pomodoro:
+            pomodoroShortcut
+        case .app:
+            Button {
+                guard !state.isArrangingBar else { return }
+                ShortcutApp.open(shortcut)
+            } label: {
+                Image(nsImage: ShortcutApp.icon(for: shortcut))
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 21, height: 21)
+                    .clipShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button("Open \(ShortcutApp.displayName(shortcut))") { ShortcutApp.open(shortcut) }
+                Button("Remove from Bar") { state.removeBarShortcut(id: shortcut.id) }
+                Divider()
+                shortcutAddMenuItems
+            }
+            .help(ShortcutApp.displayName(shortcut))
+        default:
+            Button {
+                guard !state.isArrangingBar else { return }
+                performShortcut(shortcut.kind)
+            } label: {
+                ZStack {
+                    Circle()
+                        .fill(Color.white.opacity(isShortcutActive(shortcut.kind) ? 0.28 : 0.16))
+                        .frame(width: 24, height: 24)
+                    Image(systemName: shortcut.kind.symbol)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(barInk)
+                }
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button(shortcut.kind.title) { performShortcut(shortcut.kind) }
+                Button("Remove from Bar") { state.removeBarShortcut(id: shortcut.id) }
+                Divider()
+                shortcutAddMenuItems
+            }
+            .help(shortcut.kind.title)
+        }
+    }
+
+    private func isShortcutActive(_ kind: BarShortcut.Kind) -> Bool {
+        switch kind {
+        case .media: return monitor.hasMedia && monitor.isMediaPlaying
+        case .pomodoro: return focus.isRunning
+        default: return false
+        }
+    }
+
+    private func performShortcut(_ kind: BarShortcut.Kind) {
+        switch kind {
+        case .pomodoro: focus.toggle()
+        case .media: monitor.mediaPlayPause()
+        case .lockScreen: quick.lockScreen()
+        case .missionControl: quick.openMissionControl()
+        case .settings:
+            BarPopupController.shared.dismiss(animated: false)
+            state.showSettingsWindow = true
+        case .app: break
+        }
+    }
+
+    /// Right-click menu entries shared by the strip and each shortcut: add a
+    /// running or chosen app icon, add a built-in shortcut, or open Settings.
+    @ViewBuilder
+    private var shortcutAddMenuItems: some View {
+        let existing = Set(state.barShortcuts.map(\.id))
+        Menu("Add App") {
+            let running = ShortcutApp.runningApps(excluding: existing)
+            if running.isEmpty {
+                Text("All running apps are already in the bar")
+            } else {
+                ForEach(running) { app in
+                    Button {
+                        state.addBarShortcut(BarShortcut(kind: .app, bundleID: app.bundleID, name: app.name))
+                    } label: {
+                        Label {
+                            Text(app.name)
+                        } icon: {
+                            Image(nsImage: app.icon)
+                        }
+                    }
+                }
+            }
+            Divider()
+            Button("Choose App…") { state.chooseShortcutApps() }
+        }
+        Menu("Add Shortcut") {
+            let present = Set(state.barShortcuts.filter { $0.kind.isBuiltin }.map(\.kind))
+            ForEach(BarShortcut.Kind.builtins.filter { !present.contains($0) }) { kind in
+                Button {
+                    state.addBarShortcut(BarShortcut(kind: kind))
+                } label: {
+                    Label(kind.title, systemImage: kind.symbol)
+                }
+            }
+            if present.count == BarShortcut.Kind.builtins.count {
+                Text("All built-in shortcuts are already in the bar")
+            }
+        }
+        Divider()
+        Button("Customize Bar Shortcuts…") {
+            BarPopupController.shared.dismiss(animated: false)
+            state.selectedSettingsTab = .bar
+            state.showSettingsWindow = true
+        }
     }
 
     // MARK: - Helpers

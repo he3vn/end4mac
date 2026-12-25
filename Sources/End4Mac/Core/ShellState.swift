@@ -278,6 +278,78 @@ final class ShellState {
         UserDefaults.standard.removeObject(forKey: "end4mac.barItemPositions")
     }
 
+    // MARK: - Bar shortcuts (the customizable strip between weather and date)
+
+    /// Shortcuts shown in the bar's middle strip: built-in tools (Pomodoro
+    /// focus timer, Media, Lock Screen, Mission Control, Settings) and apps
+    /// whose icons open them. Saved in the order shown.
+    var barShortcuts: [BarShortcut] = ShellState.loadBarShortcuts() {
+        didSet { persistBarShortcuts() }
+    }
+
+    static let maximumBarShortcuts = 10
+
+    static func loadBarShortcuts() -> [BarShortcut] {
+        guard let data = UserDefaults.standard.data(forKey: "end4mac.barShortcuts"),
+              let decoded = try? JSONDecoder().decode([BarShortcut].self, from: data) else {
+            return BarShortcut.defaultShortcuts
+        }
+        return decoded
+    }
+
+    func persistBarShortcuts() {
+        if let data = try? JSONEncoder().encode(barShortcuts) {
+            UserDefaults.standard.set(data, forKey: "end4mac.barShortcuts")
+        }
+    }
+
+    /// Adds a shortcut to the strip (no duplicates). Returns false when it is
+    /// already there or the strip is full.
+    @discardableResult
+    func addBarShortcut(_ shortcut: BarShortcut) -> Bool {
+        guard !barShortcuts.contains(where: { $0.id == shortcut.id }) else { return false }
+        guard barShortcuts.count < Self.maximumBarShortcuts else {
+            showToast(
+                title: "Shortcut strip is full",
+                subtitle: "The bar fits up to \(Self.maximumBarShortcuts) shortcuts — remove one first",
+                icon: "exclamationmark.triangle"
+            )
+            return false
+        }
+        barShortcuts.append(shortcut)
+        return true
+    }
+
+    func removeBarShortcut(id: String) {
+        barShortcuts.removeAll { $0.id == id }
+    }
+
+    /// Moves a shortcut one place left (delta -1) or right (delta +1).
+    func moveBarShortcut(id: String, by delta: Int) {
+        guard let index = barShortcuts.firstIndex(where: { $0.id == id }) else { return }
+        let target = index + delta
+        guard barShortcuts.indices.contains(target) else { return }
+        barShortcuts.swapAt(index, target)
+    }
+
+    func resetBarShortcuts() {
+        barShortcuts = BarShortcut.defaultShortcuts
+    }
+
+    /// Adds an app bundle to the strip as an app shortcut (its real icon shows in the bar).
+    @discardableResult
+    func addShortcutApp(at url: URL) -> Bool {
+        guard let shortcut = ShortcutAppPicker.shortcut(for: url) else { return false }
+        return addBarShortcut(shortcut)
+    }
+
+    /// Opens the app chooser and adds every chosen app to the strip.
+    func chooseShortcutApps() {
+        for url in ShortcutAppPicker.chooseApps() {
+            addShortcutApp(at: url)
+        }
+    }
+
     // MARK: - Sound mixer pinned apps
 
     static func loadMixerPinnedApps() -> [MixerPinnedApp] {

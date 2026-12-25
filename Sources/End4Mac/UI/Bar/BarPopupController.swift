@@ -12,7 +12,6 @@ enum BarPopupKind: String, CaseIterable, Identifiable {
     case notifications
     case media
     case clock
-    case workspaces
 
     var id: String { rawValue }
 
@@ -28,7 +27,6 @@ enum BarPopupKind: String, CaseIterable, Identifiable {
         case .notifications: return 360
         case .media: return 330
         case .clock: return 320
-        case .workspaces: return 360
         }
     }
 
@@ -42,7 +40,6 @@ enum BarPopupKind: String, CaseIterable, Identifiable {
         case .notifications: return 220
         case .media: return 300
         case .clock: return 400
-        case .workspaces: return 250
         }
     }
 }
@@ -225,7 +222,6 @@ final class BarPopupController {
         case .notifications: return 0.12
         case .media: return 0.93
         case .clock: return 0.56
-        case .workspaces: return 0.17
         }
     }
 

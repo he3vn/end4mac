@@ -668,8 +668,12 @@ struct TopBarView: View {
                     Circle()
                         .fill(Color.white.opacity(monitor.hasMedia ? 0.24 : 0.16))
                         .frame(width: 22, height: 22)
-                    Image(systemName: monitor.hasMedia && monitor.isMediaPlaying ? "pause.fill" : "music.note")
-                        .font(.system(size: monitor.hasMedia && monitor.isMediaPlaying ? 8 : 10, weight: .semibold))
+                    // Reference frame: the pill always keeps the round badge
+                    // with the music note, whether a track is playing, paused
+                    // or nothing is loaded — the pause/play control lives in
+                    // the Media popup.
+                    Image(systemName: "music.note")
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Color.white.opacity(monitor.hasMedia ? 0.95 : 0.78))
                 }
                 Text(mediaPillTitle)

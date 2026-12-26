@@ -146,6 +146,7 @@ struct DesktopWidgetPanelView: View {
     @State private var now = Date()
     @State private var panelWindow: NSWindow?
     @State private var dragStartOrigin: CGPoint?
+    @State private var dragStartMouse: CGPoint?
     private let clockTimer = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -161,20 +162,30 @@ struct DesktopWidgetPanelView: View {
     }
 
     /// Dragging anywhere on an unlocked widget moves its panel by the drag
-    /// distance. `minimumDistance` keeps ordinary clicks on buttons working.
+    /// distance. The delta comes from the pointer's screen position rather
+    /// than the gesture's window-relative translation: moving the panel
+    /// under the cursor used to feed back into the next drag sample and made
+    /// the widget twitch around the pointer. `minimumDistance` keeps ordinary
+    /// clicks on buttons working.
     private var widgetDragGesture: some Gesture {
-        DragGesture(minimumDistance: 4, coordinateSpace: .global)
-            .onChanged { value in
+        DragGesture(minimumDistance: 3)
+            .onChanged { _ in
                 guard !state.lockWidgetPositions, let panelWindow else { return }
-                if dragStartOrigin == nil { dragStartOrigin = panelWindow.frame.origin }
-                guard let origin = dragStartOrigin else { return }
+                let mouse = NSEvent.mouseLocation
+                if dragStartOrigin == nil {
+                    dragStartOrigin = panelWindow.frame.origin
+                    dragStartMouse = mouse
+                    return
+                }
+                guard let origin = dragStartOrigin, let startMouse = dragStartMouse else { return }
                 panelWindow.setFrameOrigin(CGPoint(
-                    x: origin.x + value.translation.width,
-                    y: origin.y - value.translation.height
+                    x: origin.x + (mouse.x - startMouse.x),
+                    y: origin.y + (mouse.y - startMouse.y)
                 ))
             }
             .onEnded { _ in
                 dragStartOrigin = nil
+                dragStartMouse = nil
             }
     }
 

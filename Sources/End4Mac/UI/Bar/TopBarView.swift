@@ -19,7 +19,6 @@ enum BarItemID: String, CaseIterable, Codable {
     case focus
     case date
     case input
-    case settings
     case leaderRight
     case media
 }
@@ -42,6 +41,7 @@ struct TopBarView: View {
     var spaces = SpacesService.shared
     var quick = QuickSystem.shared
     var focus = FocusTimerController.shared
+    var runningApps = RunningAppsObserver.shared
     @State private var now = Date()
     @State private var inputLanguage = "us"
     @State private var measuredWidths: [String: CGFloat] = [:]
@@ -73,6 +73,8 @@ struct TopBarView: View {
                 }
             }
             .frame(width: barWidth, height: barHeight, alignment: .topLeading)
+            .contentShape(Rectangle())
+            .contextMenu { barMenuItems }
             .animation(.spring(response: 0.24, dampingFraction: 0.82), value: state.barItemSlots)
             .coordinateSpace(name: "end4mac.bar")
             .onPreferenceChange(BarItemWidthKey.self) { widths in
@@ -114,7 +116,6 @@ struct TopBarView: View {
         case .focus: return 134
         case .date: return 150
         case .input: return 20
-        case .settings: return 24
         case .leaderRight: return 120
         case .media: return 110
         }
@@ -137,8 +138,8 @@ struct TopBarView: View {
     }
 
     /// The fixed spots, in the reference order: the status cluster on the left,
-    /// weather / focus / date / input centred as a group, and settings / leader /
-    /// media pinned to the right edge. Each spot is numbered 1…N. Moving an
+    /// weather / focus / date / input centred as a group, and leader / media
+    /// pinned to the right edge. Each spot is numbered 1…N. Moving an
     /// item never changes these centres; it only swaps which item sits where.
     private func defaultItemCenters(barWidth: CGFloat) -> [BarItemID: CGFloat] {
         let widths = measuredWidths
@@ -165,8 +166,8 @@ struct TopBarView: View {
             cx += centerWidths[index] + (index < centerGaps.count ? centerGaps[index] : 0)
         }
 
-        // Right: settings, leader, media — the media pill sits at the very edge.
-        let rightIDs: [BarItemID] = [.settings, .leaderRight, .media]
+        // Right: leader, media — the media pill sits at the very edge.
+        let rightIDs: [BarItemID] = [.leaderRight, .media]
         let rightWidths = rightIDs.map { itemWidth($0, widths) }
         let rightTotal = rightWidths.reduce(0, +) + itemSpacing * CGFloat(rightIDs.count - 1)
         var rx = barWidth - trailingInset - rightTotal
@@ -360,8 +361,6 @@ struct TopBarView: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Color.white.opacity(0.85))
                 .help("Input source")
-        case .settings:
-            settingsItem
         case .leaderRight:
             DottedLeader()
                 .frame(width: 120, height: 10)
@@ -518,46 +517,39 @@ struct TopBarView: View {
         .help("Date & time")
     }
 
-    private var settingsItem: some View {
-        Button {
+    /// Right-click menu for the bar itself (the settings gear is no longer an
+    /// item in the bar — this menu, a Settings shortcut in the strip, or
+    /// Settings → Bar reach everything it used to).
+    @ViewBuilder
+    private var barMenuItems: some View {
+        Button(state.isArrangingBar ? "Finish Arranging Bar" : "Arrange Bar Items…") {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                state.isArrangingBar.toggle()
+            }
             if state.isArrangingBar {
-                state.isArrangingBar = false
-            } else {
-                BarPopupController.shared.dismiss(animated: false)
-                state.showSettingsWindow = true
+                state.showToast(
+                    title: "Arrange bar items",
+                    subtitle: "Drag an item to the spot number you want, then right-click the bar → Finish Arranging",
+                    icon: "arrow.left.and.right"
+                )
             }
-        } label: {
-            Image(systemName: state.isArrangingBar ? "checkmark.circle.fill" : "gearshape.fill")
-                .font(.system(size: state.isArrangingBar ? 15 : 12, weight: .medium))
-                .foregroundStyle(state.isArrangingBar ? Color.white : Color.white.opacity(0.55))
-                .frame(width: 24, height: 24)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .help(state.isArrangingBar ? "Done arranging the bar" : "End4Mac Settings (right-click to arrange the bar)")
-        .contextMenu {
-            Button(state.isArrangingBar ? "Finish Arranging Bar" : "Arrange Bar Items…") {
-                withAnimation(.easeInOut(duration: 0.15)) {
-                    state.isArrangingBar.toggle()
-                }
-            }
-            Button(state.lockWidgetPositions ? "Unlock Desktop Widgets" : "Lock Desktop Widgets") {
-                state.lockWidgetPositions.toggle()
-            }
-            Divider()
-            Button("Reset Bar Layout") {
-                state.resetBarItemSlots()
-                state.showToast(title: "Bar layout reset", subtitle: "All bar items returned to their default spots", icon: "arrow.counterclockwise")
-            }
-            Button("Reset Widget Positions") {
-                NotificationCenter.default.post(name: .resetWidgetPositions, object: nil)
-                state.showToast(title: "Widget positions reset", subtitle: "Every widget returned to its default spot", icon: "arrow.counterclockwise")
-            }
-            Divider()
-            Button("End4Mac Settings…") {
-                BarPopupController.shared.dismiss(animated: false)
-                state.showSettingsWindow = true
-            }
+        Button(state.lockWidgetPositions ? "Unlock Desktop Widgets" : "Lock Desktop Widgets") {
+            state.lockWidgetPositions.toggle()
+        }
+        Divider()
+        Button("Reset Bar Layout") {
+            state.resetBarItemSlots()
+            state.showToast(title: "Bar layout reset", subtitle: "All bar items returned to their default spots", icon: "arrow.counterclockwise")
+        }
+        Button("Reset Widget Positions") {
+            NotificationCenter.default.post(name: .resetWidgetPositions, object: nil)
+            state.showToast(title: "Widget positions reset", subtitle: "Every widget returned to its default spot", icon: "arrow.counterclockwise")
+        }
+        Divider()
+        Button("End4Mac Settings…") {
+            BarPopupController.shared.dismiss(animated: false)
+            state.showSettingsWindow = true
         }
     }
 
@@ -602,13 +594,6 @@ struct TopBarView: View {
         focus.isRunning || focus.isPausedWithProgress || focus.isFinished
     }
 
-    private func dotOpacity(_ index: Int) -> Double {
-        if focus.isFinished { return 0.95 }
-        if index < completedBlocks { return 0.95 }
-        if focusHasStarted && index == completedBlocks { return 0.74 }
-        return 0.30
-    }
-
     private var focusStatusText: String {
         if focus.isFinished { return "Focus session complete — click to start another" }
         if focus.isRunning { return "Focus • \(focus.timeText) left — click to pause, right-click to reset" }
@@ -625,9 +610,7 @@ struct TopBarView: View {
             HStack(spacing: 6) {
                 HStack(spacing: 4) {
                     ForEach(0..<5, id: \.self) { index in
-                        Circle()
-                            .fill(Color.white.opacity(dotOpacity(index)))
-                            .frame(width: 22, height: 22)
+                        focusBlock(index)
                     }
                 }
                 if focusHasStarted {
@@ -654,6 +637,30 @@ struct TopBarView: View {
             shortcutAddMenuItems
         }
         .help(focusStatusText)
+    }
+
+    /// One of the five 5-minute blocks, drawn like the reference bar's
+    /// numbered circles 1…5: blocks reached so far are solid white discs with
+    /// the number cut out, the rest are faint numbers. Block 1 is lit on an
+    /// idle timer, so the bar matches frame 001 even before a session starts.
+    @ViewBuilder
+    private func focusBlock(_ index: Int) -> some View {
+        let number = index + 1
+        let filled = focus.isFinished || index <= completedBlocks
+        Text("\(number)")
+            .font(.system(size: filled ? 12.5 : 11.5, weight: filled ? .bold : .medium, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(
+                filled
+                    ? Color(red: 0.07, green: 0.12, blue: 0.12).opacity(0.92)
+                    : Color.white.opacity(0.34)
+            )
+            .frame(width: 23, height: 23)
+            .background(
+                Circle()
+                    .fill(Color.white.opacity(filled ? 0.96 : 0))
+            )
+            .contentShape(Circle())
     }
 
     // MARK: - Shortcut strip (customizable: apps, Pomodoro and other tools)
@@ -699,25 +706,46 @@ struct TopBarView: View {
         case .pomodoro:
             pomodoroShortcut
         case .app:
+            let isRunning = runningApps.isRunning(shortcut)
             Button {
                 guard !state.isArrangingBar else { return }
                 ShortcutApp.open(shortcut)
             } label: {
-                Image(nsImage: ShortcutApp.icon(for: shortcut))
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: 21, height: 21)
-                    .clipShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
-                    .contentShape(Rectangle())
+                ZStack(alignment: .bottom) {
+                    Image(nsImage: ShortcutApp.icon(for: shortcut))
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 21, height: 21)
+                        .clipShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+                    // Dock-like running dot: lit while the app is running.
+                    Circle()
+                        .fill(Color.white.opacity(0.88))
+                        .frame(width: 3, height: 3)
+                        .offset(y: 4.5)
+                        .opacity(isRunning ? 1 : 0)
+                }
+                .frame(height: 25)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .contextMenu {
                 Button("Open \(ShortcutApp.displayName(shortcut))") { ShortcutApp.open(shortcut) }
+                Button("Bring to Front") {
+                    guard let app = NSWorkspace.shared.runningApplications.first(where: {
+                        ($0.bundleIdentifier != nil && $0.bundleIdentifier == shortcut.bundleID)
+                            || ($0.bundleURL != nil && $0.bundleURL?.path == shortcut.path)
+                    }) else { return }
+                    ShortcutApp.bringToFront(app, shortcut: shortcut)
+                }
+                .disabled(!isRunning)
+                Button("Quit \(ShortcutApp.displayName(shortcut))") { ShortcutApp.quit(shortcut) }
+                    .disabled(!isRunning)
+                Divider()
                 Button("Remove from Bar") { state.removeBarShortcut(id: shortcut.id) }
                 Divider()
                 shortcutAddMenuItems
             }
-            .help(ShortcutApp.displayName(shortcut))
+            .help(isRunning ? "\(ShortcutApp.displayName(shortcut)) • running — click to switch to it" : "\(ShortcutApp.displayName(shortcut)) • click to open")
         default:
             Button {
                 guard !state.isArrangingBar else { return }

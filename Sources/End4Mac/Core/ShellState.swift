@@ -239,7 +239,12 @@ final class ShellState {
     // MARK: - Bar arrangement
 
     static func loadBarItemSlots() -> [String: Int] {
-        (UserDefaults.standard.dictionary(forKey: "end4mac.barItemSlots") as? [String: Int]) ?? [:]
+        // v2: the settings gear was removed from the bar, so old spot numbers
+        // would point at the wrong items. Start fresh from the default layout.
+        let saved = (UserDefaults.standard.dictionary(forKey: "end4mac.barItemSlots2") as? [String: Int]) ?? [:]
+        let valid = Set(BarItemID.allCases.map(\.rawValue))
+        let limit = BarItemID.allCases.count
+        return saved.filter { valid.contains($0.key) && $0.value >= 0 && $0.value < limit }
     }
 
     /// Swaps a bar item into `slot`, exchanging places with the item that
@@ -268,12 +273,13 @@ final class ShellState {
         if barItemSlots.isEmpty {
             UserDefaults.standard.removeObject(forKey: "end4mac.barItemSlots")
         } else {
-            UserDefaults.standard.set(barItemSlots, forKey: "end4mac.barItemSlots")
+            UserDefaults.standard.set(barItemSlots, forKey: "end4mac.barItemSlots2")
         }
     }
 
     func resetBarItemSlots() {
         barItemSlots = [:]
+        UserDefaults.standard.removeObject(forKey: "end4mac.barItemSlots2")
         UserDefaults.standard.removeObject(forKey: "end4mac.barItemSlots")
         UserDefaults.standard.removeObject(forKey: "end4mac.barItemPositions")
     }

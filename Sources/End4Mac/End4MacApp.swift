@@ -41,6 +41,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 ShellState.shared.isArrangingBar = true
             }
         }
+        if let idx = CommandLine.arguments.firstIndex(of: "--test-open-app"),
+           idx + 1 < CommandLine.arguments.count {
+            // Developer hook: exercise the bar's Dock-style app switching.
+            let bundleID = CommandLine.arguments[idx + 1]
+            let name = NSWorkspace.shared.runningApplications
+                .first(where: { $0.bundleIdentifier == bundleID })?.localizedName ?? bundleID
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                ShortcutApp.open(BarShortcut(kind: .app, bundleID: bundleID, name: name))
+            }
+        }
         if CommandLine.arguments.contains("--test-focus") {
             // Developer hook that starts a focus session for screenshots.
             FocusTimerController.shared.start()

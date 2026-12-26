@@ -40,7 +40,9 @@ final class ShellWindowManager {
             height: barHeight
         )
         let panel = makePanel(frame: barFrame, level: NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1))
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        // Show on every regular Desktop, but never float over a full-screen
+        // app: the bar overlays only the desktop Spaces it belongs to.
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
         panel.isMovableByWindowBackground = false
         panel.hidesOnDeactivate = false
         panel.acceptsMouseMovedEvents = true
@@ -64,7 +66,8 @@ final class ShellWindowManager {
             let size = CGSize(width: round(id.designSize.width * scale), height: round(id.designSize.height * scale))
             let origin = initialOrigin(for: id, size: size, screen: screen, scale: scale)
             let panel = makePanel(frame: NSRect(origin: origin, size: size), level: widgetLevel)
-            panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+            // Widgets belong to the desktop too — hidden while an app is full screen.
+            panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
             panel.isMovableByWindowBackground = false
             panel.contentView = NSHostingView(rootView: ScaledWidgetPanel(id: id, scale: scale))
             widgetPanels[id] = panel
@@ -178,7 +181,7 @@ final class ShellWindowManager {
             height: cardHeight
         )
         let panel = makePanel(frame: frame, level: NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue + 1))
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
         panel.ignoresMouseEvents = false
         panel.contentView = NSHostingView(rootView: ToastOverlayView())
         toastPanel = panel

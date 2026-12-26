@@ -19,16 +19,23 @@ final class SpacesService {
     private typealias CopySpaces = @convention(c) (UInt32) -> Unmanaged<CFArray>?
     private typealias GetActiveSpace = @convention(c) (UInt32) -> UInt64
     private typealias SetCurrentSpace = @convention(c) (UInt32, CFString, UInt64) -> Void
+    private typealias CopySpacesForWindows = @convention(c) (UInt32, Int, CFArray) -> Unmanaged<CFArray>?
 
     private let handle: UnsafeMutableRawPointer?
     private let mainConnection: MainConnection?
     private let copySpaces: CopySpaces?
     private let getActiveSpace: GetActiveSpace?
     private let setCurrentSpace: SetCurrentSpace?
+    private let copySpacesForWindows: CopySpacesForWindows?
 
     private init() {
         let h = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_NOW)
         handle = h
+        if let h, let byWindow = dlsym(h, "SLSCopySpacesForWindows") ?? dlsym(h, "CGSCopySpacesForWindows") {
+            copySpacesForWindows = unsafeBitCast(byWindow, to: CopySpacesForWindows.self)
+        } else {
+            copySpacesForWindows = nil
+        }
         if let h,
            let main = dlsym(h, "CGSMainConnectionID"),
            let copy = dlsym(h, "CGSCopyManagedDisplaySpaces"),
@@ -79,5 +86,29 @@ final class SpacesService {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             self?.refresh()
         }
+    }
+
+    /// Switches to the Desktop (Space) that holds a normal window of `pid` —
+    /// used when a bar shortcut's app lives on another Space. Returns true when
+    /// such a Desktop was found; does nothing if it is already the active one.
+    @discardableResult
+    func switchToWorkspace(holdingWindowsOf pid: pid_t) -> Bool {
+        refresh()
+        guard spaceCount > 1, let mainConnection, let copySpacesForWindows else { return false }
+        let conn = mainConnection()
+        let live = Set(spaceIDs)
+        let windows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        for window in windows {
+            guard let owner = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value, owner == pid,
+                  let layer = (window[kCGWindowLayer as String] as? NSNumber)?.intValue, layer == 0,
+                  let number = (window[kCGWindowNumber as String] as? NSNumber)?.intValue else { continue }
+            let spaces = (copySpacesForWindows(conn, 7, [number] as CFArray)?.takeRetainedValue() as? [UInt64]) ?? []
+            if let match = spaces.first(where: { live.contains($0) }), let index = spaceIDs.firstIndex(of: match) {
+                if index + 1 == activeIndex { return true }
+                switchTo(index: index + 1)
+                return true
+            }
+        }
+        return false
     }
 }

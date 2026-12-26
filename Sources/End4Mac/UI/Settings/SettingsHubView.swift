@@ -588,7 +588,7 @@ struct SettingsHubView: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(theme.onSurface)
 
-            Text("Every item in End4Mac’s own bar has a fixed, numbered spot: battery, volume, mic, Wi‑Fi, Bluetooth, notifications, the dotted leaders, Desktop/Workspace, weather, the shortcut strip (Pomodoro by default), date, input source, settings gear and the media pill. In Arrange mode each item shows its spot number; drag an item and it snaps to the nearest spot and swaps places with whatever is there. Nothing floats freely — items only ever land on those pre-determined spots, the right-most one being the media pill flush with the screen edge.")
+            Text("Every item in End4Mac’s own bar has a fixed, numbered spot: battery, volume, mic, Wi‑Fi, Bluetooth, notifications, the dotted leaders, Desktop/Workspace, weather, the shortcut strip (Pomodoro by default), date, input source and the media pill. There is no settings gear cluttering the bar — right-click the bar itself for Arrange mode, widget lock, resets and End4Mac Settings (or add the End4Mac Settings shortcut to the strip). In Arrange mode each item shows its spot number; drag an item and it snaps to the nearest spot and swaps places with whatever is there. Nothing floats freely — items only ever land on those pre-determined spots, the right-most one being the media pill flush with the screen edge.")
                 .font(.system(size: 11))
                 .foregroundStyle(theme.onSurfaceVariant)
                 .fixedSize(horizontal: false, vertical: true)
@@ -599,7 +599,7 @@ struct SettingsHubView: View {
                         state.isArrangingBar.toggle()
                     }
                     if state.isArrangingBar {
-                        state.showToast(title: "Arrange bar items", subtitle: "Drag an item to the spot number you want, then click the checkmark", icon: "arrow.left.and.right")
+                        state.showToast(title: "Arrange bar items", subtitle: "Drag an item to the spot number you want, then right-click the bar → Finish Arranging", icon: "arrow.left.and.right")
                     }
                 } label: {
                     Label(state.isArrangingBar ? "Done arranging" : "Arrange bar items", systemImage: state.isArrangingBar ? "checkmark" : "hand.draw")
@@ -626,7 +626,7 @@ struct SettingsHubView: View {
                 }
                 .buttonStyle(.plain)
 
-                Text(state.isArrangingBar ? "Arrange mode is on: drag items in the bar, then press ✓ (or right-click the gear)." : "You can also right-click the gear in the bar and choose Arrange Bar Items…")
+                Text(state.isArrangingBar ? "Arrange mode is on: drag items in the bar, then right-click the bar and choose Finish Arranging (or click Done arranging here)." : "You can also right-click anywhere on the bar and choose Arrange Bar Items…")
                     .font(.system(size: 10.5))
                     .foregroundStyle(theme.onSurfaceVariant)
             }
@@ -651,7 +651,7 @@ struct SettingsHubView: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(theme.onSurface)
 
-            Text("The strip in the middle of the bar — between weather and date — is yours to fill. Add apps and their real icons show up in the bar; click one to open the app. Or add built-in shortcuts: Pomodoro (the five-dot 25-minute focus timer; click starts or pauses, right-click resets), Media play/pause, Lock Screen, Mission Control and End4Mac Settings. Up to \(ShellState.maximumBarShortcuts) shortcuts, in the order listed here. By default the strip holds only Pomodoro, so the bar looks exactly like the reference. Right-click any shortcut in the bar to add or remove one quickly.")
+            Text("The strip in the middle of the bar — between weather and date — is yours to fill. Add apps and their real icons show up in the bar with a small running dot underneath while the app is open; clicking one works like clicking its Dock icon — it opens the app, or switches straight to the running app and its Desktop. Or add built-in shortcuts: Pomodoro (the numbered 1–5 blocks of a 25-minute focus timer, just like the reference frame; click starts or pauses, right-click resets), Media play/pause, Lock Screen, Mission Control and End4Mac Settings. Up to \(ShellState.maximumBarShortcuts) shortcuts, in the order listed here. By default the strip holds only Pomodoro, so the bar looks exactly like the reference. Right-click any shortcut in the bar to add or remove one quickly.")
                 .font(.system(size: 11))
                 .foregroundStyle(theme.onSurfaceVariant)
                 .fixedSize(horizontal: false, vertical: true)
@@ -857,12 +857,12 @@ struct SettingsHubView: View {
 
     private func shortcutDetail(_ shortcut: BarShortcut) -> String {
         switch shortcut.kind {
-        case .pomodoro: return "Five-dot 25-minute focus timer • click starts or pauses, right-click resets"
+        case .pomodoro: return "Numbered 1–5 blocks of a 25-minute focus timer • click starts or pauses, right-click resets"
         case .media: return "Plays or pauses whatever media is playing"
         case .lockScreen: return "Locks the screen"
         case .missionControl: return "Opens Mission Control"
         case .settings: return "Opens End4Mac Settings"
-        case .app: return "App shortcut • click its icon in the bar to open it"
+        case .app: return "App shortcut • click its icon in the bar to open or switch to it, like the Dock"
         }
     }
 

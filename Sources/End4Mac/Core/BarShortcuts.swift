@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import UniformTypeIdentifiers
 
 /// One shortcut in the bar's customizable shortcut strip (the middle item
@@ -113,18 +114,71 @@ enum ShortcutApp {
         return result.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    /// Opens the app (or brings it to the front with all its windows).
+    /// Opens the app, or — when it is already running — brings it to the front
+    /// exactly like clicking its Dock icon: unhides it, activates it with all
+    /// windows (macOS switches to the Space those windows live on), and keeps
+    /// at it for a moment so a click never lands on nothing.
+    @MainActor
     static func open(_ shortcut: BarShortcut) {
         guard shortcut.kind == .app else { return }
         if let app = runningApplication(for: shortcut) {
-            app.unhide()
-            app.activate(options: [.activateAllWindows])
+            bringToFront(app, shortcut: shortcut)
             return
         }
         guard let url = url(for: shortcut), FileManager.default.fileExists(atPath: url.path) else { return }
+        NSWorkspace.shared.openApplication(at: url, configuration: activatingConfiguration())
+    }
+
+    /// Dock-style activation that also works when the app's windows are on
+    /// another Desktop: cooperative activation first, then Launch Services
+    /// reopen, and if the app still is not frontmost after a beat, switch to
+    /// the Desktop holding its windows and ask once more.
+    @MainActor
+    static func bringToFront(_ app: NSRunningApplication, shortcut: BarShortcut? = nil) {
+        guard !app.isTerminated else { return }
+        RunningAppsObserver.shared.refresh()
+        app.unhide()
+        if #available(macOS 14.0, *) {
+            app.activate(from: .current, options: [.activateAllWindows])
+        }
+        let url = app.bundleURL ?? shortcut.flatMap { url(for: $0) }
+        if let url, FileManager.default.fileExists(atPath: url.path) {
+            NSWorkspace.shared.openApplication(at: url, configuration: activatingConfiguration()) { running, _ in
+                Task { @MainActor in
+                    let target = running ?? app
+                    if #available(macOS 14.0, *) {
+                        target.activate(from: .current, options: [.activateAllWindows])
+                    }
+                    target.activate(options: [.activateAllWindows])
+                }
+            }
+        }
+        // Persist for a beat: some apps ignore the first activation while they
+        // are still un-hiding or sitting on another Desktop.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak app] in
+            guard let app, !app.isTerminated else { return }
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier { return }
+            _ = SpacesService.shared.switchToWorkspace(holdingWindowsOf: app.processIdentifier)
+            if #available(macOS 14.0, *) {
+                app.activate(from: .current, options: [.activateAllWindows])
+            }
+            app.activate(options: [.activateAllWindows])
+        }
+    }
+
+    /// Quits a running app (the shortcut's Dock-style context menu).
+    @MainActor
+    static func quit(_ shortcut: BarShortcut) {
+        guard let app = runningApplication(for: shortcut) else { return }
+        app.terminate()
+    }
+
+    private static func activatingConfiguration() -> NSWorkspace.OpenConfiguration {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
-        NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+        configuration.createsNewApplicationInstance = false
+        configuration.addsToRecentItems = false
+        return configuration
     }
 
     private static func runningApplication(for shortcut: BarShortcut) -> NSRunningApplication? {
@@ -146,6 +200,49 @@ enum ShortcutApp {
         }
         if let path = shortcut.path { return URL(fileURLWithPath: path) }
         return nil
+    }
+}
+
+/// Tracks which apps are running so bar shortcuts can show a Dock-like running
+/// dot. It listens to launch/terminate notifications only — no polling and no
+/// timers, so it costs nothing while the bar sits idle.
+@MainActor
+@Observable
+final class RunningAppsObserver {
+    static let shared = RunningAppsObserver()
+
+    private(set) var bundleIDs: Set<String> = []
+    private var observers: [NSObjectProtocol] = []
+
+    private init() {
+        refresh()
+        let center = NSWorkspace.shared.notificationCenter
+        let names: [NSNotification.Name] = [
+            NSWorkspace.didLaunchApplicationNotification,
+            NSWorkspace.didTerminateApplicationNotification,
+            NSWorkspace.didHideApplicationNotification,
+            NSWorkspace.didUnhideApplicationNotification
+        ]
+        for name in names {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.refresh() }
+            })
+        }
+    }
+
+    func refresh() {
+        let ids = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        if ids != bundleIDs { bundleIDs = ids }
+    }
+
+    /// True when the shortcut's app is running (so the bar can show its dot).
+    func isRunning(_ shortcut: BarShortcut) -> Bool {
+        guard shortcut.kind == .app else { return false }
+        if let bundleID = shortcut.bundleID, !bundleID.isEmpty, bundleIDs.contains(bundleID) { return true }
+        if let path = shortcut.path {
+            return NSWorkspace.shared.runningApplications.contains { $0.bundleURL?.path == path }
+        }
+        return false
     }
 }
 

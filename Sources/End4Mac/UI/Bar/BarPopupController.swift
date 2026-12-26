@@ -123,7 +123,7 @@ final class BarPopupController {
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.acceptsMouseMovedEvents = true
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
         panel.contentView = hosting
 
         hosting.layoutSubtreeIfNeeded()

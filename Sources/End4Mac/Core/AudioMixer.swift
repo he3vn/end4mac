@@ -325,6 +325,28 @@ final class AudioMixer {
         state.shown(pinned: ShellState.shared.mixerPinnedApps)
     }
 
+    /// Browsers and media players in the order the media pill prefers them.
+    private static let mediaAppOrder: [String] = [
+        "com.apple.Safari", "com.apple.SafariTechnologyPreview",
+        "com.google.Chrome", "com.brave.Browser", "company.thebrowser.Browser",
+        "org.mozilla.firefox", "com.microsoft.edgemac", "com.operasoftware.Opera", "com.vivaldi.Vivaldi",
+        "com.apple.Music", "com.spotify.client", "com.apple.TV", "com.apple.podcasts",
+        "com.apple.QuickTimePlayerX", "com.colliderli.iina", "org.videolan.vlc"
+    ]
+
+    /// A browser or media app that CoreAudio says is outputting sound right now.
+    /// MediaRemote sometimes has no metadata at all for Safari/WebKit tab audio
+    /// (and YouTube Shorts), so the media pill falls back to this. Only the
+    /// known media apps are considered, so UI sound effects never show up.
+    func playingMediaApp() -> MixerState.App? {
+        let playing = state.apps.filter { $0.playing }
+        guard !playing.isEmpty else { return nil }
+        for id in Self.mediaAppOrder {
+            if let app = playing.first(where: { $0.id == id }) { return app }
+        }
+        return nil
+    }
+
     var isAvailable: Bool { Self.isAvailable }
 
     /// Starts following CoreAudio. Cheap enough to keep running for the app's lifetime:

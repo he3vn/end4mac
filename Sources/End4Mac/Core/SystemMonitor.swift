@@ -202,7 +202,20 @@ final class SystemMonitor {
             Task { @MainActor [weak self] in
                 guard let self, generation == self.mediaRequestGeneration else { return }
                 self.isFetchingMedia = false
-                if let info, !info.title.isEmpty {
+                // MediaRemote often has nothing for Safari/WebKit tab audio (for
+                // example YouTube Shorts) even while sound is coming out of it.
+                // In that case fall back to what CoreAudio sees playing, so the
+                // pill shows the app instead of "No media". A paused MediaRemote
+                // track is also overridden when a real media app is outputting.
+                let fallback = self.playingAudioFallback()
+                let resolved: NowPlayingController.NowPlayingInfo? = {
+                    if let info, !info.title.isEmpty {
+                        if !info.isPlaying, let fallback { return fallback }
+                        return info
+                    }
+                    return fallback
+                }()
+                if let info = resolved, !info.title.isEmpty {
                     self.mediaTitle = info.title
                     self.mediaArtist = info.artist.isEmpty ? "Unknown artist" : info.artist
                     self.mediaAlbum = info.album
@@ -231,6 +244,23 @@ final class SystemMonitor {
                 }
             }
         }
+    }
+
+    /// Media pill fallback for browsers/media apps that MediaRemote doesn't
+    /// publish (Safari tab audio): CoreAudio's per-process "is outputting"
+    /// flag, read by the Sound mixer's existing two-second poll.
+    private func playingAudioFallback() -> NowPlayingController.NowPlayingInfo? {
+        guard let app = AudioMixer.shared.playingMediaApp() else { return nil }
+        return NowPlayingController.NowPlayingInfo(
+            title: app.name,
+            artist: "Audio playing in \(app.name)",
+            album: "",
+            isPlaying: true,
+            appName: app.name,
+            elapsed: 0,
+            duration: 0,
+            artworkData: nil
+        )
     }
 
     func mediaPlayPause() {

@@ -220,7 +220,14 @@ private struct DesktopMenuRootView: View {
                 .padding(8)
             }
             .frame(height: 122)
-            .glassCard(theme: theme, cornerRadius: 20)
+            .background(
+                ZStack {
+                    VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
+                    Color(red: 0.13, green: 0.11, blue: 0.10).opacity(0.88)
+                }
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 0.8))
 
             // Grouped pill rows matching DesktopMenu.qml
             VStack(spacing: 2) {
@@ -257,18 +264,6 @@ private struct DesktopMenuRootView: View {
                 }
 
                 menuRow(
-                    icon: "photo.stack",
-                    title: "Presets",
-                    isFirst: false,
-                    isLast: false,
-                    theme: theme
-                ) {
-                    onDismiss()
-                    state.selectedSettingsTab = .profile
-                    state.showSettingsWindow = true
-                }
-
-                menuRow(
                     icon: "gearshape",
                     title: "Settings",
                     isFirst: false,
@@ -282,8 +277,15 @@ private struct DesktopMenuRootView: View {
         }
         .padding(8)
         .frame(width: 332)
-        .glassCard(theme: theme, cornerRadius: 24)
-        .shadow(color: .black.opacity(0.32), radius: 18, y: 8)
+        .background(
+            ZStack {
+                VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
+                Color(red: 0.11, green: 0.10, blue: 0.09).opacity(0.92)
+            }
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 0.8))
+        .shadow(color: .black.opacity(0.36), radius: 18, y: 8)
     }
 
     private func menuRow(
@@ -317,7 +319,7 @@ private struct DesktopMenuRootView: View {
             .foregroundStyle(theme.onSurface)
             .padding(.horizontal, 14)
             .frame(height: 46)
-            .background(isHighlighted ? theme.surfaceContainerHigh : theme.surfaceContainer.opacity(0.85))
+            .background(isHighlighted ? Color.white.opacity(0.14) : Color.white.opacity(0.06))
             .clipShape(shape)
             .contentShape(shape)
         }
@@ -349,9 +351,16 @@ private struct DesktopMenuRootView: View {
         }
         .padding(12)
         .frame(width: 264)
-        .glassCard(theme: theme, cornerRadius: 22)
-        .shadow(color: .black.opacity(0.30), radius: 16, y: 8)
-        .padding(.top, 174)
+        .background(
+            ZStack {
+                VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
+                Color(red: 0.11, green: 0.10, blue: 0.09).opacity(0.94)
+            }
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 0.8))
+        .shadow(color: .black.opacity(0.34), radius: 16, y: 8)
+        .padding(.top, 148)
     }
 
     private func widgetSwitch(_ title: String, icon: String, kind: WidgetKind, theme: MaterialTheme) -> some View {

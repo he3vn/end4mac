@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Plays the oval-open wallpaper transition (expanding ellipse from center)
 /// over the desktop layer while macOS updates the real desktop wallpaper
-/// underneath, then tears itself down so zero idle RAM is kept.
+/// underneath, then removes itself cleanly with zero double-flash.
 @MainActor
 final class WallpaperRevealController {
     static let shared = WallpaperRevealController()
@@ -13,13 +13,23 @@ final class WallpaperRevealController {
 
     private init() {}
 
-    func reveal(newPath: String, oldPath: String?) {
+    func reveal(newPath: String, oldPath: String?, applyDesktopImage: @escaping @MainActor () -> Void) {
         guard FileManager.default.fileExists(atPath: newPath),
-              let newImage = NSImage(contentsOfFile: newPath) else { return }
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+              let newImage = NSImage(contentsOfFile: newPath) else {
+            applyDesktopImage()
+            return
+        }
+        guard oldPath != newPath else {
+            applyDesktopImage()
+            return
+        }
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else {
+            applyDesktopImage()
+            return
+        }
 
         let oldImage: NSImage? = {
-            if let oldPath, oldPath != newPath, FileManager.default.fileExists(atPath: oldPath) {
+            if let oldPath, FileManager.default.fileExists(atPath: oldPath) {
                 return NSImage(contentsOfFile: oldPath)
             }
             return nil
@@ -46,41 +56,54 @@ final class WallpaperRevealController {
         window.level = level
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
 
-        let view = WallpaperOvalRevealView(oldImage: oldImage, newImage: newImage)
-        window.contentView = NSHostingView(rootView: view)
+        let model = WallpaperRevealModel(oldImage: oldImage, newImage: newImage)
+        window.contentView = NSHostingView(rootView: WallpaperOvalRevealView(model: model))
         window.orderFrontRegardless()
         panel = window
 
-        // Tear down cleanly after the oval expansion finishes so the real
-        // macOS desktop wallpaper sits underneath with zero memory overhead.
+        // Step 1: let the oldImage frame paint on screen, then swap the real
+        // macOS desktop wallpaper silently behind it before starting the oval.
         Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(70))
+            guard self.generation == currentGen else { return }
+            applyDesktopImage()
+
+            try? await Task.sleep(for: .milliseconds(40))
+            guard self.generation == currentGen else { return }
+            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.78)) {
+                model.scale = 1.0
+            }
+
+            // Keep the fully expanded newImage up until macOS finishes its
+            // own desktop wallpaper commit, then drop the panel cleanly.
             try? await Task.sleep(for: .milliseconds(1050))
             guard self.generation == currentGen else { return }
-            NSAnimationContext.runAnimationGroup({ ctx in
-                ctx.duration = 0.22
-                window.animator().alphaValue = 0
-            }, completionHandler: {
-                Task { @MainActor in
-                    guard self.generation == currentGen else { return }
-                    window.orderOut(nil)
-                    self.panel = nil
-                }
-            })
+            window.orderOut(nil)
+            self.panel = nil
         }
     }
 }
 
-private struct WallpaperOvalRevealView: View {
+@MainActor
+@Observable
+private final class WallpaperRevealModel {
     let oldImage: NSImage?
     let newImage: NSImage
+    var scale: CGFloat = 0.001
 
-    @State private var scale: CGFloat = 0.01
-    @State private var opacity: Double = 1.0
+    init(oldImage: NSImage?, newImage: NSImage) {
+        self.oldImage = oldImage
+        self.newImage = newImage
+    }
+}
+
+private struct WallpaperOvalRevealView: View {
+    var model: WallpaperRevealModel
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                if let oldImage {
+                if let oldImage = model.oldImage {
                     Image(nsImage: oldImage)
                         .resizable()
                         .interpolation(.high)
@@ -88,7 +111,7 @@ private struct WallpaperOvalRevealView: View {
                         .frame(width: geo.size.width, height: geo.size.height)
                         .clipped()
                 }
-                Image(nsImage: newImage)
+                Image(nsImage: model.newImage)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFill()
@@ -97,19 +120,13 @@ private struct WallpaperOvalRevealView: View {
                     .mask(
                         Ellipse()
                             .frame(
-                                width: geo.size.width * 1.45 * scale,
-                                height: geo.size.height * 1.45 * scale
+                                width: geo.size.width * 1.48 * model.scale,
+                                height: geo.size.height * 1.48 * model.scale
                             )
                             .position(x: geo.size.width / 2, y: geo.size.height / 2)
                     )
             }
-            .opacity(opacity)
         }
         .ignoresSafeArea()
-        .onAppear {
-            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.88)) {
-                scale = 1.0
-            }
-        }
     }
 }

@@ -224,6 +224,9 @@ final class ShellWindowManager {
         if id == .userCard, ShellState.shared.userCardCompactStyle {
             return CGSize(width: 276, height: 244)
         }
+        if id == .weather, ShellState.shared.weatherThumbnailPath != nil {
+            return CGSize(width: 350, height: 114)
+        }
         return id.designSize
     }
 

@@ -199,16 +199,16 @@ struct TopBarView: View {
             // Center Island: dotted leader + app dock strip + dotted leader / equalizer
             HStack(spacing: 8) {
                 DottedLeader()
-                    .frame(width: 58, height: 10)
+                    .frame(width: 82, height: 10)
                     .opacity(0.85)
 
                 islandsAppStrip
 
                 if monitor.hasMedia && monitor.isMediaPlaying {
-                    LeaderEqualizer(width: 58, height: 12)
+                    LeaderEqualizer(width: 82, height: 12)
                 } else {
                     DottedLeader()
-                        .frame(width: 58, height: 10)
+                        .frame(width: 82, height: 10)
                         .opacity(0.85)
                 }
             }

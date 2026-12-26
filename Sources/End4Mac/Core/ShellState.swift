@@ -638,34 +638,38 @@ final class ShellState {
             changed = true
         }
 
-        if let idx = presets.firstIndex(where: { $0.id == "preset_2" }), presets[idx].widgetPositions == nil {
-            var p2 = presets[idx]
-            let wp2 = "/Users/papemalicksene/Downloads/hyprland/images/2.jpeg"
-            if p2.wallpaperPath == nil, FileManager.default.fileExists(atPath: wp2) {
-                p2.wallpaperPath = wp2
+        if let idx = presets.firstIndex(where: { $0.id == "preset_2" }) {
+            let needsUpgrade = presets[idx].widgetPositions == nil
+                || (presets[idx].widgetPositions?["userCard"]?[1] ?? 0) >= 780
+            if needsUpgrade {
+                var p2 = presets[idx]
+                let wp2 = "/Users/papemalicksene/Downloads/hyprland/images/2.jpeg"
+                if p2.wallpaperPath == nil, FileManager.default.fileExists(atPath: wp2) {
+                    p2.wallpaperPath = wp2
+                }
+                p2.name = "Preset 2"
+                p2.subtitle = "Islands • Warm"
+                p2.seedHex = "#C99A7E"
+                p2.isDark = true
+                p2.scheme = .tonalSpot
+                p2.barStyle = .islands
+                p2.groupStyle = .no
+                p2.barPosition = .top
+                p2.enabledWidgets = [.userCard, .worldClock, .imageConverter, .clock, .media, .weather, .cpu, .ram, .battery, .calendar]
+                p2.widgetBackgroundHex = "#4B3F37"
+                p2.widgetTextHex = "#EDE0D4"
+                p2.widgetAccentHex = "#E6D3C3"
+                if hasEna {
+                    p2.userCardAvatarImagePath = enaAvatar
+                    p2.userCardCircleImagePath = enaAvatar
+                    p2.weatherThumbnailPath = enaAvatar
+                }
+                p2.clockCompactStyle = true
+                p2.userCardCompactStyle = true
+                p2.widgetPositions = Self.preset2Positions()
+                presets[idx] = p2
+                changed = true
             }
-            p2.name = "Preset 2"
-            p2.subtitle = "Islands • Warm"
-            p2.seedHex = "#C99A7E"
-            p2.isDark = true
-            p2.scheme = .tonalSpot
-            p2.barStyle = .islands
-            p2.groupStyle = .no
-            p2.barPosition = .top
-            p2.enabledWidgets = [.userCard, .worldClock, .imageConverter, .clock, .media, .weather, .cpu, .ram, .battery, .calendar]
-            p2.widgetBackgroundHex = "#4B3F37"
-            p2.widgetTextHex = "#EDE0D4"
-            p2.widgetAccentHex = "#E6D3C3"
-            if hasEna {
-                p2.userCardAvatarImagePath = enaAvatar
-                p2.userCardCircleImagePath = enaAvatar
-                p2.weatherThumbnailPath = enaAvatar
-            }
-            p2.clockCompactStyle = true
-            p2.userCardCompactStyle = true
-            p2.widgetPositions = Self.preset2Positions()
-            presets[idx] = p2
-            changed = true
         }
 
         if changed {
@@ -698,19 +702,25 @@ final class ShellState {
     }
 
     static func preset2Positions() -> [String: [Double]] {
-        // Exact frame_009.jpg 1080p layout: Weather + Clock top-center,
-        // User Card, World Clock, Media + Resources, Calendar, Image Converter along the bottom.
+        // Exact frame_009.jpg 1080p layout lifted above the macOS Dock:
+        // Weather + Clock top-center, and the 5-column bottom row above Dock.
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let scale = max(0.55, min(1.0, (screen?.frame.height ?? 1080.0) / 1080.0))
+        let dockHeightPx = Double((screen?.visibleFrame.minY ?? 0) - (screen?.frame.minY ?? 0))
+        let bottomClearance = max(118.0, (dockHeightPx / Double(scale)) + 16.0)
+        let rowTop = 1080.0 - bottomClearance - 244.0
+        let tileTop = rowTop + 126.0
         return [
-            "weather": [750, 56],
-            "clock": [750, 184],
-            "userCard": [166, 804],
-            "worldClock": [458, 804],
-            "media": [750, 804],
-            "cpu": [750, 930],
-            "ram": [894, 930],
-            "battery": [1038, 930],
-            "calendar": [1186, 804],
-            "imageConverter": [1478, 804]
+            "weather": [785, 52],
+            "clock": [750, 174],
+            "userCard": [170, rowTop],
+            "worldClock": [460, rowTop],
+            "media": [750, rowTop],
+            "cpu": [750, tileTop],
+            "ram": [894, tileTop],
+            "battery": [1038, tileTop],
+            "calendar": [1184, rowTop],
+            "imageConverter": [1474, rowTop]
         ]
     }
 
@@ -906,11 +916,15 @@ final class ShellState {
         let newPath = url.path
         customWallpaperPath = newPath
         recordRecentWallpaper(newPath)
-        if animate {
-            WallpaperRevealController.shared.reveal(newPath: newPath, oldPath: oldPath)
+        let applySystem: @MainActor @Sendable () -> Void = {
+            if let screen = NSScreen.main ?? NSScreen.screens.first {
+                try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
+            }
         }
-        if let screen = NSScreen.main ?? NSScreen.screens.first {
-            try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
+        if animate {
+            WallpaperRevealController.shared.reveal(newPath: newPath, oldPath: oldPath, applyDesktopImage: applySystem)
+        } else {
+            applySystem()
         }
         if updateSeed, let img = NSImage(contentsOf: url), let hex = MaterialTheme.extractDominantHex(from: img) {
             seedColorHex = hex
@@ -950,7 +964,10 @@ final class ShellState {
             userCardCompactStyle = preset.userCardCompactStyle ?? false
             persistUserCard()
 
-            if let positions = preset.widgetPositions,
+            let resolvedPositions: [String: [Double]]? = preset.id == "preset_2"
+                ? Self.preset2Positions()
+                : preset.widgetPositions
+            if let positions = resolvedPositions,
                let screen = NSScreen.main ?? NSScreen.screens.first {
                 let scale = max(0.55, min(1.0, screen.frame.height / 1080.0))
                 for (id, coords) in positions where coords.count == 2 {
@@ -963,10 +980,11 @@ final class ShellState {
             if let wp = preset.wallpaperPath, FileManager.default.fileExists(atPath: wp) {
                 customWallpaperPath = wp
                 recordRecentWallpaper(wp)
-                WallpaperRevealController.shared.reveal(newPath: wp, oldPath: oldWallpaper)
                 let url = URL(fileURLWithPath: wp)
-                if let screen = NSScreen.main ?? NSScreen.screens.first {
-                    try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
+                WallpaperRevealController.shared.reveal(newPath: wp, oldPath: oldWallpaper) {
+                    if let screen = NSScreen.main ?? NSScreen.screens.first {
+                        try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
+                    }
                 }
             }
         }

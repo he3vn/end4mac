@@ -1039,28 +1039,28 @@ private struct BatteryCapsule: View {
 
     var body: some View {
         let level = max(0, min(100, percent))
-        HStack(spacing: 2.5) {
+        HStack(spacing: 2) {
             // One solid light capsule with the percentage printed in dark ink
             // inside it, like macOS's own battery readout — never partially
             // filled (a half-lit track made the number unreadable at 50%).
             Text("\(level)")
-                .font(.system(size: 13, weight: .bold))
+                .font(.system(size: 10.5, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(Color(red: 0.13, green: 0.15, blue: 0.15).opacity(0.92))
-                .frame(width: 46, height: 24)
+                .frame(width: 33, height: 18)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(Color.white.opacity(charging ? 0.95 : 0.88))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.55), lineWidth: 0.7)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.55), lineWidth: 0.6)
                 )
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+            RoundedRectangle(cornerRadius: 1.2, style: .continuous)
                 .fill(Color.white.opacity(0.70))
-                .frame(width: 2.5, height: 10)
+                .frame(width: 2, height: 7.5)
         }
-        .frame(height: 24)
+        .frame(height: 19)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Battery \(level) percent\(charging ? ", charging" : "")")
     }

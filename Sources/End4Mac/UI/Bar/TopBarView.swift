@@ -47,6 +47,7 @@ struct TopBarView: View {
     @State private var measuredWidths: [String: CGFloat] = [:]
     @State private var hoveredItem: BarItemID?
     @State private var draggingItem: BarItemID?
+    @State private var showCpuPopover: Bool = false
 
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
@@ -130,81 +131,220 @@ struct TopBarView: View {
             ? monitor.username
             : state.userCardName
 
-        return HStack(spacing: 10) {
-            // Left Island: [ <> ] + quick tools + Avatar/User pill
-            HStack(spacing: 6) {
-                Button {
-                    DesktopMenuController.shared.toggle(at: NSEvent.mouseLocation)
-                } label: {
-                    Image(systemName: "chevron.left.forwardslash.chevron.right")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(creamIconInk)
-                        .frame(width: 26, height: 26)
-                        .background(Circle().fill(innerCreamPill))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help("Desktop Menu (Wallpapers & Widgets)")
+        return ZStack {
+            // Left and Right islands anchored to screen edges
+            HStack {
+                // Left Island: [ <> ] + quick tools + Avatar/User pill
+                HStack(spacing: 6) {
+                    Button {
+                        DesktopMenuController.shared.toggle(at: NSEvent.mouseLocation)
+                    } label: {
+                        Image(systemName: "chevron.left.forwardslash.chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(creamIconInk)
+                            .frame(width: 26, height: 26)
+                            .background(Circle().fill(innerCreamPill))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Desktop Menu (Wallpapers & Widgets)")
 
-                islandToolButton("magnifyingglass", tint: softCreamInk.opacity(0.85), help: "Mission Control") { quick.openMissionControl() }
-                islandToolButton("music.note", tint: softCreamInk.opacity(0.85), help: "Media") { openPopup(.media) }
-                islandToolButton("pencil", tint: softCreamInk.opacity(0.85), help: "Settings") {
-                    BarPopupController.shared.dismiss(animated: false)
-                    state.showSettingsWindow = true
-                }
-                islandToolButton("photo", tint: softCreamInk.opacity(0.85), help: "Wallpapers & Presets") {
-                    DesktopMenuController.shared.toggle(at: NSEvent.mouseLocation)
-                }
+                    islandToolButton("magnifyingglass", tint: softCreamInk.opacity(0.68), help: "Mission Control") { quick.openMissionControl() }
+                    islandToolButton("music.note", tint: softCreamInk.opacity(0.68), help: "Media") { openPopup(.media) }
+                    islandToolButton("pencil", tint: softCreamInk.opacity(0.68), help: "Settings") {
+                        BarPopupController.shared.dismiss(animated: false)
+                        state.showSettingsWindow = true
+                    }
+                    islandToolButton("photo", tint: softCreamInk.opacity(0.68), help: "Wallpapers & Presets") {
+                        DesktopMenuController.shared.toggle(at: NSEvent.mouseLocation)
+                    }
 
-                Button {
-                    BarPopupController.shared.dismiss(animated: false)
-                    state.selectedSettingsTab = .profile
-                    state.showSettingsWindow = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Group {
-                            if let img = state.userCardAvatarImage {
-                                Image(nsImage: img).resizable().interpolation(.high).scaledToFill()
-                            } else {
-                                Image(systemName: "person.fill").font(.system(size: 10))
+                    Button {
+                        BarPopupController.shared.dismiss(animated: false)
+                        state.selectedSettingsTab = .profile
+                        state.showSettingsWindow = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Group {
+                                if let img = state.userCardAvatarImage {
+                                    Image(nsImage: img).resizable().interpolation(.high).scaledToFill()
+                                } else {
+                                    Image(systemName: "person.fill").font(.system(size: 10))
+                                }
+                            }
+                            .frame(width: 24, height: 24)
+                            .clipShape(Circle())
+
+                            VStack(alignment: .leading, spacing: -1) {
+                                Text(displayName)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(softCreamInk)
+                                    .lineLimit(1)
+                                Text(monitor.macOSVersion)
+                                    .font(.system(size: 8.5, weight: .regular))
+                                    .foregroundStyle(softCreamInk.opacity(0.68))
+                                    .lineLimit(1)
                             }
                         }
-                        .frame(width: 24, height: 24)
-                        .clipShape(Circle())
-
-                        VStack(alignment: .leading, spacing: -1) {
-                            Text(displayName)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(softCreamInk)
-                                .lineLimit(1)
-                            Text(monitor.macOSVersion)
-                                .font(.system(size: 8.5, weight: .regular))
-                                .foregroundStyle(softCreamInk.opacity(0.68))
-                                .lineLimit(1)
-                        }
+                        .padding(.leading, 3)
+                        .padding(.trailing, 9)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(innerDarkPill))
+                        .contentShape(Capsule())
                     }
-                    .padding(.leading, 3)
-                    .padding(.trailing, 9)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(innerDarkPill))
-                    .contentShape(Capsule())
+                    .buttonStyle(.plain)
+                    .help("Open Avatar & Profile Settings")
                 }
-                .buttonStyle(.plain)
-                .help("Open Avatar & Profile Settings")
+                .padding(.horizontal, 5)
+                .frame(height: 36)
+                .background(Capsule().fill(islandFill))
+                .overlay(Capsule().strokeBorder(Color(red: 0.14, green: 0.11, blue: 0.09).opacity(0.85), lineWidth: 1.2))
+
+                Spacer(minLength: 8)
+
+                // Right Island: quick tools + cream system capsule + gradient battery + CPU badge + power
+                HStack(spacing: 6) {
+                    islandToolButton("viewfinder", tint: softCreamInk.opacity(0.68), help: "Screenshot selection") {
+                        let task = Process()
+                        task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                        task.arguments = ["-i", "-c"]
+                        try? task.run()
+                    }
+                    islandToolButton("eyedropper", tint: softCreamInk.opacity(0.68), help: "Wallpaper & Colors") {
+                        BarPopupController.shared.dismiss(animated: false)
+                        state.selectedSettingsTab = .quick
+                        state.showSettingsWindow = true
+                    }
+                    Text(inputLanguage)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(softCreamInk.opacity(0.72))
+                        .padding(.horizontal, 3)
+                    islandToolButton(state.isDark ? "sun.max.fill" : "moon.fill", tint: softCreamInk.opacity(0.68), help: "Toggle Light / Dark") {
+                        state.automaticTheme = false
+                        withAnimation(.spring(response: 0.28)) { state.isDark.toggle() }
+                    }
+
+                    // Signature frame_009 warm cream capsule with dark espresso icons
+                    HStack(spacing: 8) {
+                        volumeItem
+                        micItem
+                        wifiItem
+                        bluetoothItem
+                        notificationsItem
+                    }
+                    .foregroundStyle(creamIconInk)
+                    .shadow(color: .clear, radius: 0)
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(Capsule().fill(innerCreamPill))
+
+                    // Battery sits in its own mocha pill with warm cream gradient capsule
+                    if monitor.hasBattery {
+                        Button {
+                            openPopup(.battery)
+                        } label: {
+                            BatteryCapsule(percent: monitor.batteryPercent, charging: monitor.isCharging, warm: true)
+                                .padding(.horizontal, 6)
+                                .frame(height: 28)
+                                .background(Capsule().fill(innerDarkPill))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .barPopupAnchor(.battery)
+                    }
+
+                    Button {
+                        showCpuPopover.toggle()
+                    } label: {
+                        HStack(spacing: 5) {
+                            ZStack {
+                                Circle()
+                                    .fill(innerCreamPill)
+                                    .frame(width: 20, height: 20)
+                                Image(systemName: "cpu")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundStyle(creamIconInk)
+                            }
+                            Text("\(monitor.cpuPercent)")
+                                .font(.system(size: 11, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(softCreamInk)
+                        }
+                        .padding(.leading, 4)
+                        .padding(.trailing, 9)
+                        .frame(height: 28)
+                        .background(Capsule().fill(innerDarkPill))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .popover(isPresented: $showCpuPopover, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("System Resources")
+                                .font(.system(size: 12.5, weight: .semibold))
+                            Divider().opacity(0.2)
+                            HStack(spacing: 16) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("CPU").font(.system(size: 10)).foregroundStyle(.secondary)
+                                    Text("\(monitor.cpuPercent)%").font(.system(size: 14, weight: .bold)).monospacedDigit()
+                                }
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("RAM").font(.system(size: 10)).foregroundStyle(.secondary)
+                                    Text("\(monitor.ramPercent)%").font(.system(size: 14, weight: .bold)).monospacedDigit()
+                                }
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text("Battery").font(.system(size: 10)).foregroundStyle(.secondary)
+                                    Text("\(monitor.batteryPercent)%").font(.system(size: 14, weight: .bold)).monospacedDigit()
+                                }
+                            }
+                            Text(monitor.uptimeText)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(14)
+                        .frame(width: 210)
+                    }
+                    .help("CPU \(monitor.cpuPercent)% • RAM \(monitor.ramPercent)%")
+
+                    Button {
+                        let task = Process()
+                        task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                        task.arguments = ["-e", "tell application \"System Events\" to keystroke \"q\" using {control down, command down}"]
+                        try? task.run()
+                    } label: {
+                        ZStack {
+                            Image(systemName: "seal.fill")
+                                .font(.system(size: 27))
+                                .foregroundStyle(innerCreamPill)
+                            Circle()
+                                .strokeBorder(creamIconInk, lineWidth: 1.6)
+                                .frame(width: 20, height: 20)
+                            Image(systemName: "power")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(creamIconInk)
+                        }
+                        .frame(width: 28, height: 28)
+                        .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Lock Screen")
+                }
+                .padding(.horizontal, 5)
+                .frame(height: 36)
+                .background(Capsule().fill(islandFill))
+                .overlay(Capsule().strokeBorder(Color(red: 0.14, green: 0.11, blue: 0.09).opacity(0.85), lineWidth: 1.2))
             }
-            .padding(.horizontal, 5)
-            .frame(height: 36)
-            .background(Capsule().fill(islandFill))
-            .overlay(Capsule().strokeBorder(Color(red: 0.14, green: 0.11, blue: 0.09).opacity(0.85), lineWidth: 1.2))
 
-            Spacer(minLength: 8)
-
-            // Center Island: dotted leader + app dock strip + dotted leader / equalizer
+            // Center Island: mathematically dead-center on the display;
+            // BOTH left and right leaders display animated bars when audio plays.
             HStack(spacing: 8) {
                 HStack {
-                    DottedLeader()
-                        .frame(width: 82, height: 10)
-                        .opacity(0.85)
+                    if monitor.hasMedia && monitor.isMediaPlaying {
+                        LeaderEqualizer(width: 82, height: 12, tint: softCreamInk.opacity(0.85))
+                    } else {
+                        DottedLeader()
+                            .frame(width: 82, height: 10)
+                            .opacity(0.85)
+                    }
                 }
                 .padding(.horizontal, 8)
                 .frame(height: 26)
@@ -214,7 +354,7 @@ struct TopBarView: View {
 
                 HStack {
                     if monitor.hasMedia && monitor.isMediaPlaying {
-                        LeaderEqualizer(width: 82, height: 12)
+                        LeaderEqualizer(width: 82, height: 12, tint: softCreamInk.opacity(0.85))
                     } else {
                         DottedLeader()
                             .frame(width: 82, height: 10)
@@ -226,87 +366,6 @@ struct TopBarView: View {
                 .background(Capsule().fill(innerDarkPill))
             }
             .padding(.horizontal, 6)
-            .frame(height: 36)
-            .background(Capsule().fill(islandFill))
-            .overlay(Capsule().strokeBorder(Color(red: 0.14, green: 0.11, blue: 0.09).opacity(0.85), lineWidth: 1.2))
-
-            Spacer(minLength: 8)
-
-            // Right Island: quick tools + cream system capsule + CPU badge + power
-            HStack(spacing: 6) {
-                islandToolButton("viewfinder", tint: softCreamInk.opacity(0.85), help: "Screenshot selection") {
-                    let task = Process()
-                    task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-                    task.arguments = ["-i", "-c"]
-                    try? task.run()
-                }
-                islandToolButton("eyedropper", tint: softCreamInk.opacity(0.85), help: "Wallpaper & Colors") {
-                    BarPopupController.shared.dismiss(animated: false)
-                    state.selectedSettingsTab = .quick
-                    state.showSettingsWindow = true
-                }
-                Text(inputLanguage)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(softCreamInk)
-                    .padding(.horizontal, 3)
-                islandToolButton(state.isDark ? "sun.max.fill" : "moon.fill", tint: softCreamInk.opacity(0.85), help: "Toggle Light / Dark") {
-                    state.automaticTheme = false
-                    withAnimation(.spring(response: 0.28)) { state.isDark.toggle() }
-                }
-
-                // Signature frame_009 warm cream capsule with dark espresso icons
-                HStack(spacing: 8) {
-                    volumeItem
-                    micItem
-                    wifiItem
-                    bluetoothItem
-                    notificationsItem
-                    if monitor.hasBattery {
-                        BatteryCapsule(percent: monitor.batteryPercent, charging: monitor.isCharging, inverted: true)
-                    }
-                }
-                .foregroundStyle(creamIconInk)
-                .shadow(color: .clear, radius: 0)
-                .padding(.horizontal, 10)
-                .frame(height: 29)
-                .background(Capsule().fill(innerCreamPill))
-
-                Button {
-                    openPopup(.weather)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "cpu")
-                            .font(.system(size: 10.5, weight: .semibold))
-                        Text("\(monitor.cpuPercent)%")
-                            .font(.system(size: 11, weight: .semibold))
-                            .monospacedDigit()
-                    }
-                    .foregroundStyle(softCreamInk)
-                    .padding(.horizontal, 8)
-                    .frame(height: 28)
-                    .background(Capsule().fill(innerDarkPill))
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .help("CPU \(monitor.cpuPercent)% • RAM \(monitor.ramPercent)%")
-
-                Button {
-                    let task = Process()
-                    task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-                    task.arguments = ["-e", "tell application \"System Events\" to keystroke \"q\" using {control down, command down}"]
-                    try? task.run()
-                } label: {
-                    Image(systemName: "power")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(softCreamInk)
-                        .frame(width: 28, height: 28)
-                        .background(Circle().fill(innerDarkPill))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help("Lock Screen")
-            }
-            .padding(.horizontal, 5)
             .frame(height: 36)
             .background(Capsule().fill(islandFill))
             .overlay(Capsule().strokeBorder(Color(red: 0.14, green: 0.11, blue: 0.09).opacity(0.85), lineWidth: 1.2))
@@ -1298,45 +1357,55 @@ private struct DottedLeader: View {
 private struct BatteryCapsule: View {
     let percent: Int
     let charging: Bool
-    var inverted: Bool = false
+    var warm: Bool = false
 
     var body: some View {
         let level = max(0, min(100, percent))
-        let fillTop = inverted ? Color(red: 0.31, green: 0.22, blue: 0.15) : Color.white.opacity(charging ? 0.96 : 0.92)
-        let fillMid = inverted ? Color(red: 0.38, green: 0.28, blue: 0.20) : Color.white.opacity(charging ? 0.86 : 0.80)
-        let fillEnd = inverted ? Color(red: 0.45, green: 0.34, blue: 0.25) : Color.white.opacity(charging ? 0.72 : 0.60)
-        let ink = inverted ? Color(red: 0.95, green: 0.88, blue: 0.82) : Color(red: 0.12, green: 0.14, blue: 0.14).opacity(0.92)
-        let stroke = inverted ? Color(red: 0.22, green: 0.16, blue: 0.11).opacity(0.55) : Color.white.opacity(0.45)
-        let nub = inverted ? Color(red: 0.31, green: 0.22, blue: 0.15).opacity(0.75) : Color.white.opacity(0.62)
-        HStack(spacing: 1.6) {
-            Text("\(level)")
-                .font(.system(size: 13.5, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(ink)
-                .frame(width: 27, height: 17)
-                .background(
+        let width: CGFloat = 29
+        let height: CGFloat = 17
+        let ink = warm ? Color(red: 0.24, green: 0.17, blue: 0.12) : Color(red: 0.12, green: 0.14, blue: 0.14).opacity(0.92)
+        let nub = warm ? Color(red: 0.86, green: 0.73, blue: 0.64).opacity(0.75) : Color.white.opacity(0.62)
+
+        HStack(spacing: 1.8) {
+            ZStack(alignment: .leading) {
+                if warm {
+                    // Crisp two-tone charge fill matching frame_009's `58` pill
+                    RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                        .fill(Color(red: 0.56, green: 0.47, blue: 0.41).opacity(0.92))
+                    Rectangle()
+                        .fill(Color(red: 0.91, green: 0.80, blue: 0.72))
+                        .frame(width: max(4, width * CGFloat(level) / 100.0))
+                } else {
                     RoundedRectangle(cornerRadius: 5.5, style: .continuous)
                         .fill(
                             LinearGradient(
                                 stops: [
-                                    .init(color: fillTop, location: 0.0),
-                                    .init(color: fillMid, location: 0.55),
-                                    .init(color: fillEnd, location: 1.0)
+                                    .init(color: Color.white.opacity(charging ? 0.96 : 0.92), location: 0.0),
+                                    .init(color: Color.white.opacity(charging ? 0.86 : 0.80), location: 0.55),
+                                    .init(color: Color.white.opacity(charging ? 0.72 : 0.60), location: 1.0)
                                 ],
                                 startPoint: .leading,
                                 endPoint: .trailing
                             )
                         )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                        .strokeBorder(stroke, lineWidth: 0.5)
-                )
+                }
+                Text("\(level)")
+                    .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(ink)
+                    .frame(width: width, height: height, alignment: .center)
+            }
+            .frame(width: width, height: height)
+            .clipShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                    .strokeBorder(warm ? Color(red: 0.91, green: 0.80, blue: 0.72).opacity(0.42) : Color.white.opacity(0.45), lineWidth: 0.6)
+            )
             RoundedRectangle(cornerRadius: 1.0, style: .continuous)
                 .fill(nub)
                 .frame(width: 1.8, height: 7.5)
         }
-        .frame(height: 17)
+        .frame(height: height)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Battery \(level) percent\(charging ? ", charging" : "")")
     }
@@ -1348,6 +1417,7 @@ private struct BatteryCapsule: View {
 private struct LeaderEqualizer: View {
     var width: CGFloat = 120
     var height: CGFloat = 12
+    var tint: Color = Color.white.opacity(0.82)
     private static let count = 24
     private static let barWidth: CGFloat = 1.8
 
@@ -1373,7 +1443,7 @@ private struct LeaderEqualizer: View {
                     )
                     ctx.fill(
                         Path(roundedRect: rect, cornerRadius: Self.barWidth / 2),
-                        with: .color(Color.white.opacity(0.82))
+                        with: .color(tint)
                     )
                 }
             }

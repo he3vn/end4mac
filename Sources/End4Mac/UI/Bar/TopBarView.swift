@@ -48,7 +48,7 @@ struct TopBarView: View {
     @State private var hoveredItem: BarItemID?
     @State private var draggingItem: BarItemID?
 
-    private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+    private let timer = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
 
     private let barInk = Color.white.opacity(0.96)
     private let barMuted = Color.white.opacity(0.62)
@@ -109,9 +109,14 @@ struct TopBarView: View {
             }
         }
         .onReceive(timer) { date in
-            now = date
-            inputLanguage = currentInputLanguage()
-            spaces.refresh()
+            let cal = Calendar.current
+            if cal.component(.minute, from: date) != cal.component(.minute, from: now) {
+                now = date
+            }
+            let lang = currentInputLanguage()
+            if lang != inputLanguage {
+                inputLanguage = lang
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)) { _ in
             spaces.refresh()
@@ -1378,46 +1383,117 @@ private struct BatteryCapsule: View {
     }
 }
 
-/// The right dotted leader when audio is playing: every dot becomes a small
-/// rounded volume bar that rises and falls on its own rhythm, so the row
-/// ripples like a waveform. Canvas + TimelineView keeps it cheap at 20 fps.
-private struct LeaderEqualizer: View {
+/// The dotted leader when audio is playing: 24 small rounded volume bars
+/// driven purely by Core Animation (`transform.scale.y`) on the GPU compositor.
+/// Zero SwiftUI invalidations, zero AppKit layout flushes, and zero main-thread
+/// wakeups while audio plays.
+private struct LeaderEqualizer: NSViewRepresentable {
     var width: CGFloat = 120
     var height: CGFloat = 12
     var tint: Color = Color.white.opacity(0.82)
+
+    func makeNSView(context: Context) -> LeaderEqualizerNSView {
+        let view = LeaderEqualizerNSView(width: width, height: height, color: NSColor(tint))
+        view.setContentHuggingPriority(.required, for: .horizontal)
+        view.setContentHuggingPriority(.required, for: .vertical)
+        return view
+    }
+
+    func updateNSView(_ nsView: LeaderEqualizerNSView, context: Context) {
+        nsView.configure(width: width, height: height, color: NSColor(tint))
+    }
+}
+
+private final class LeaderEqualizerNSView: NSView {
     private static let count = 24
     private static let barWidth: CGFloat = 1.8
 
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.05)) { context in
-            Canvas { ctx, size in
-                let t = context.date.timeIntervalSinceReferenceDate
-                let pitch = size.width / CGFloat(Self.count)
-                for index in 0..<Self.count {
-                    // Each dot gets its own period and phase so the row never
-                    // moves as one block.
-                    let period = 0.85 + Double((index * 7) % 11) * 0.12
-                    let phase = Double(index) * 0.73
-                    let wave = 0.62 * sin(t * 2 * .pi / period + phase)
-                        + 0.38 * sin(t * 2 * .pi / (period * 0.47 + 0.35) + phase * 1.9)
-                    let level = 0.16 + 0.84 * (wave + 1) / 2
-                    let barHeight = max(Self.barWidth, size.height * CGFloat(level))
-                    let rect = CGRect(
-                        x: CGFloat(index) * pitch + (pitch - Self.barWidth) / 2,
-                        y: (size.height - barHeight) / 2,
-                        width: Self.barWidth,
-                        height: barHeight
-                    )
-                    ctx.fill(
-                        Path(roundedRect: rect, cornerRadius: Self.barWidth / 2),
-                        with: .color(tint)
-                    )
-                }
-            }
-            .frame(width: width, height: height)
+    private var barLayers: [CALayer] = []
+    private var currentWidth: CGFloat
+    private var currentHeight: CGFloat
+    private var currentColor: NSColor
+
+    init(width: CGFloat, height: CGFloat, color: NSColor) {
+        self.currentWidth = width
+        self.currentHeight = height
+        self.currentColor = color
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        wantsLayer = true
+        layer?.masksToBounds = false
+        buildBars()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: currentWidth, height: currentHeight)
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func configure(width: CGFloat, height: CGFloat, color: NSColor) {
+        let needsLayout = (width != currentWidth || height != currentHeight)
+        currentWidth = width
+        currentHeight = height
+        currentColor = color
+
+        let cgColor = color.cgColor
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for bar in barLayers {
+            bar.backgroundColor = cgColor
         }
-        .allowsHitTesting(false)
-        .accessibilityLabel("Audio playing")
+        CATransaction.commit()
+
+        if needsLayout {
+            invalidateIntrinsicContentSize()
+            layoutBars()
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        layoutBars()
+    }
+
+    private func buildBars() {
+        guard let root = layer else { return }
+        let cgColor = currentColor.cgColor
+        for index in 0..<Self.count {
+            let bar = CALayer()
+            bar.backgroundColor = cgColor
+            bar.cornerRadius = Self.barWidth / 2
+            bar.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+            root.addSublayer(bar)
+            barLayers.append(bar)
+
+            let anim = CABasicAnimation(keyPath: "transform.scale.y")
+            let minScale = CGFloat(0.18 + Double((index * 3) % 5) * 0.03)
+            let maxScale = CGFloat(0.72 + Double((index * 5) % 4) * 0.09)
+            anim.fromValue = minScale
+            anim.toValue = maxScale
+            anim.duration = 0.36 + Double((index * 7) % 11) * 0.048
+            anim.autoreverses = true
+            anim.repeatCount = .infinity
+            anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            anim.timeOffset = Double(index) * 0.17
+            anim.isRemovedOnCompletion = false
+            bar.add(anim, forKey: "pulse")
+        }
+        layoutBars()
+    }
+
+    private func layoutBars() {
+        let pitch = currentWidth / CGFloat(Self.count)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (index, bar) in barLayers.enumerated() {
+            let x = CGFloat(index) * pitch + pitch / 2
+            bar.bounds = CGRect(x: 0, y: 0, width: Self.barWidth, height: currentHeight)
+            bar.position = CGPoint(x: x, y: currentHeight / 2)
+        }
+        CATransaction.commit()
     }
 }
 

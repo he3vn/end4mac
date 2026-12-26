@@ -133,19 +133,24 @@ final class SystemMonitor {
 
     private func startTimers() {
         // CPU/RAM/battery/uptime/volume are cheap Mach + CoreAudio calls.
-        statsTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+        var tickCount = 0
+        statsTimer = Timer.scheduledTimer(withTimeInterval: 4.0, repeats: true) { [weak self] _ in
+            tickCount += 1
+            let refreshQuick = (tickCount % 3 == 0)
             Task { @MainActor in
                 self?.refreshResources()
                 self?.refreshVolume()
-                QuickSystem.shared.refresh()
+                if refreshQuick {
+                    QuickSystem.shared.refresh()
+                }
                 NowPlayingHelper.shared.ensureRunning()
                 // Automatic appearance: follows macOS Light/Dark (and a
                 // changed desktop wallpaper) without any extra timer.
                 ShellState.shared.applyAutomaticTheme()
             }
         }
-        // MediaRemote callbacks update live as playback changes.
-        mediaTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+        // MediaRemote callbacks update live as playback changes; this is only a heartbeat.
+        mediaTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refreshNowPlaying()
             }

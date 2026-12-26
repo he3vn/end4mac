@@ -1040,29 +1040,25 @@ private struct BatteryCapsule: View {
     var body: some View {
         let level = max(0, min(100, percent))
         HStack(spacing: 2.5) {
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(Color.white.opacity(0.24))
-                GeometryReader { geo in
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.white.opacity(charging ? 0.94 : 0.82))
-                        .frame(width: max(8, geo.size.width * CGFloat(level) / 100))
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                Text("\(level)")
-                    .font(.system(size: 12.5, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(Color.black.opacity(0.72))
-                    .frame(maxWidth: .infinity)
-            }
-            .frame(width: 46, height: 23)
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.32), lineWidth: 0.8)
-            )
+            // One solid light capsule with the percentage printed in dark ink
+            // inside it, like macOS's own battery readout — never partially
+            // filled (a half-lit track made the number unreadable at 50%).
+            Text("\(level)")
+                .font(.system(size: 13, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(Color(red: 0.13, green: 0.15, blue: 0.15).opacity(0.92))
+                .frame(width: 46, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.white.opacity(charging ? 0.95 : 0.88))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.55), lineWidth: 0.7)
+                )
             RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                .fill(Color.white.opacity(0.58))
-                .frame(width: 2.5, height: 9)
+                .fill(Color.white.opacity(0.70))
+                .frame(width: 2.5, height: 10)
         }
         .frame(height: 24)
         .accessibilityElement(children: .ignore)

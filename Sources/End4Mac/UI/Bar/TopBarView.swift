@@ -665,16 +665,16 @@ struct TopBarView: View {
         } label: {
             HStack(spacing: 7) {
                 ZStack {
+                    // Inverted badge: solid white disc with the music note cut
+                    // out in dark ink. It stays the same whether a track is
+                    // playing, paused or nothing is loaded — the pause/play
+                    // control lives in the Media popup.
                     Circle()
-                        .fill(Color.white.opacity(monitor.hasMedia ? 0.24 : 0.16))
+                        .fill(Color.white.opacity(monitor.hasMedia ? 0.95 : 0.80))
                         .frame(width: 22, height: 22)
-                    // Reference frame: the pill always keeps the round badge
-                    // with the music note, whether a track is playing, paused
-                    // or nothing is loaded — the pause/play control lives in
-                    // the Media popup.
                     Image(systemName: "music.note")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(monitor.hasMedia ? 0.95 : 0.78))
+                        .font(.system(size: 10.5, weight: .bold))
+                        .foregroundStyle(Color(red: 0.10, green: 0.12, blue: 0.12).opacity(monitor.hasMedia ? 0.95 : 0.75))
                 }
                 Text(mediaPillTitle)
                     .font(.system(size: 13, weight: .medium))

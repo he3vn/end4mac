@@ -74,15 +74,33 @@ final class WallpaperRevealController {
                 model.scale = 1.0
             }
 
-            // Let macOS settle the real desktop wallpaper as the oval finishes,
-            // then dissolve the overlay out smoothly instead of snapping off.
+            // Once the oval finishes expanding, drop oldImage and the mask so
+            // newImage covers the desktop edge-to-edge cleanly.
             try? await Task.sleep(for: .milliseconds(640))
             guard self.generation == currentGen else { return }
-            withAnimation(.easeOut(duration: 0.18)) {
+            model.revealComplete = true
+
+            // Wait for macOS's WallpaperAgent to finish committing the new
+            // wallpaper texture before removing the overlay so the old desktop
+            // wallpaper can never flash back through.
+            let targetStdPath = URL(fileURLWithPath: newPath).standardizedFileURL.path
+            var waited = 0
+            while waited < 1500 {
+                let current = NSWorkspace.shared.desktopImageURL(for: screen)?.standardizedFileURL.path
+                if current == targetStdPath { break }
+                try? await Task.sleep(for: .milliseconds(60))
+                guard self.generation == currentGen else { return }
+                waited += 60
+            }
+            // Extra settle buffer for WallpaperAgent's async GPU swap.
+            try? await Task.sleep(for: .milliseconds(500))
+            guard self.generation == currentGen else { return }
+
+            withAnimation(.easeOut(duration: 0.14)) {
                 model.overlayOpacity = 0.0
             }
 
-            try? await Task.sleep(for: .milliseconds(190))
+            try? await Task.sleep(for: .milliseconds(160))
             guard self.generation == currentGen else { return }
             window.orderOut(nil)
             window.contentView = nil
@@ -97,6 +115,7 @@ private final class WallpaperRevealModel {
     let oldImage: NSImage?
     let newImage: NSImage
     var scale: CGFloat = 0.001
+    var revealComplete: Bool = false
     var overlayOpacity: Double = 1.0
 
     init(oldImage: NSImage?, newImage: NSImage) {
@@ -111,7 +130,7 @@ private struct WallpaperOvalRevealView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                if let oldImage = model.oldImage {
+                if !model.revealComplete, let oldImage = model.oldImage {
                     Image(nsImage: oldImage)
                         .resizable()
                         .interpolation(.high)
@@ -119,20 +138,29 @@ private struct WallpaperOvalRevealView: View {
                         .frame(width: geo.size.width, height: geo.size.height)
                         .clipped()
                 }
-                Image(nsImage: model.newImage)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFill()
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .clipped()
-                    .mask(
-                        Ellipse()
-                            .frame(
-                                width: geo.size.width * 1.44 * model.scale,
-                                height: geo.size.height * 1.44 * model.scale
-                            )
-                            .position(x: geo.size.width / 2, y: geo.size.height / 2)
-                    )
+                if model.revealComplete {
+                    Image(nsImage: model.newImage)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                } else {
+                    Image(nsImage: model.newImage)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                        .mask(
+                            Ellipse()
+                                .frame(
+                                    width: geo.size.width * 1.44 * model.scale,
+                                    height: geo.size.height * 1.44 * model.scale
+                                )
+                                .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                        )
+                }
             }
             .opacity(model.overlayOpacity)
         }

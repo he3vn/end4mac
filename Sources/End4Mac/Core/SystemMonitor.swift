@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import Darwin
 import Foundation
 import IOKit.ps
 
@@ -40,7 +41,10 @@ final class SystemMonitor {
     var username: String = NSUserName()
     var hostname: String = ProcessInfo.processInfo.hostName.replacingOccurrences(of: ".local", with: "")
     var uptimeText: String = "Up • 0m"
-    var macOSVersion: String = "macOS \(ProcessInfo.processInfo.operatingSystemVersion.majorVersion)"
+    var macOSVersion: String = {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        return v.patchVersion > 0 ? "macOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)" : "macOS \(v.majorVersion).\(v.minorVersion)"
+    }()
 
     var dockApps: [DockAppItem] = []
     var hiddenDockBundles: Set<String> = []
@@ -178,14 +182,35 @@ final class SystemMonitor {
         batteryOnAC = battery.onAC
         batteryCondition = battery.condition
 
-        let upSeconds = Int(ProcessInfo.processInfo.systemUptime)
-        let hours = upSeconds / 3600
-        let mins = (upSeconds % 3600) / 60
-        if hours > 0 {
-            uptimeText = "Up • \(hours)h \(mins)m"
-        } else {
-            uptimeText = "Up • \(mins)m"
+        uptimeText = Self.formatUptime(Int(Date().timeIntervalSince1970 - Self.bootTime()))
+    }
+
+    /// Seconds since the Mac booted, from `kern.boottime` — the same
+    /// wall-clock value Activity Monitor calls "Time since boot" (it keeps
+    /// counting while the Mac sleeps, unlike `ProcessInfo.systemUptime`).
+    nonisolated static func bootTime() -> TimeInterval {
+        var mib = [CTL_KERN, KERN_BOOTTIME]
+        var boot = timeval()
+        var size = MemoryLayout<timeval>.stride
+        if sysctl(&mib, 2, &boot, &size, nil, 0) == 0, boot.tv_sec > 0 {
+            return TimeInterval(boot.tv_sec) + TimeInterval(boot.tv_usec) / 1_000_000
         }
+        return Date().timeIntervalSince1970 - ProcessInfo.processInfo.systemUptime
+    }
+
+    nonisolated static func formatUptime(_ seconds: Int) -> String {
+        let total = max(0, seconds)
+        let days = total / 86_400
+        let hours = (total % 86_400) / 3_600
+        let mins = (total % 3_600) / 60
+        if days > 0 { return "Up • \(days)d \(hours)h" }
+        if hours > 0 { return mins > 0 ? "Up • \(hours)h \(mins)m" : "Up • \(hours)h" }
+        return "Up • \(mins)m"
+    }
+
+    /// Re-reads the Mac's host name (after the person changes it in Settings).
+    func refreshHostname() {
+        hostname = ProcessInfo.processInfo.hostName.replacingOccurrences(of: ".local", with: "")
     }
 
     func refreshVolume() {

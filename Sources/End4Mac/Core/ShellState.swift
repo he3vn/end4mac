@@ -235,10 +235,19 @@ final class ShellState {
     /// Last wallpaper path the automatic accent was derived from.
     var autoSeedWallpaperPath: String?
 
-    var barPosition: BarPosition = .top
-    var barStyle: BarStyle = .hug
-    var groupStyle: GroupStyle = .pills
-    var screenRoundCorner: RoundCornerMode = .yes
+    // Bar & Screen (persisted and applied live).
+    var barPosition: BarPosition = BarPosition(rawValue: UserDefaults.standard.string(forKey: "end4mac.barPosition") ?? "") ?? .top {
+        didSet { UserDefaults.standard.set(barPosition.rawValue, forKey: "end4mac.barPosition") }
+    }
+    var barStyle: BarStyle = BarStyle(rawValue: UserDefaults.standard.string(forKey: "end4mac.barStyle") ?? "") ?? .hug {
+        didSet { UserDefaults.standard.set(barStyle.rawValue, forKey: "end4mac.barStyle") }
+    }
+    var groupStyle: GroupStyle = GroupStyle(rawValue: UserDefaults.standard.string(forKey: "end4mac.groupStyle") ?? "") ?? .no {
+        didSet { UserDefaults.standard.set(groupStyle.rawValue, forKey: "end4mac.groupStyle") }
+    }
+    var screenRoundCorner: RoundCornerMode = RoundCornerMode(rawValue: UserDefaults.standard.string(forKey: "end4mac.screenRoundCorner") ?? "") ?? .no {
+        didSet { UserDefaults.standard.set(screenRoundCorner.rawValue, forKey: "end4mac.screenRoundCorner") }
+    }
 
     /// Free mode: while false every desktop widget can be dragged on its own
     /// anywhere on the desktop; while true their positions are locked.
@@ -434,7 +443,11 @@ final class ShellState {
     }()
     var userCardAccentHex: String = UserDefaults.standard.string(forKey: "end4mac.userCardAccentHex") ?? "#C7D5D5"
 
-    var statusMode: String = "Distro" // "Distro" or "Uptime"
+    /// What the User Card shows under the name: the OS ("Distro" → macOS
+    /// version) or the live time since boot ("Uptime").
+    var statusMode: String = UserDefaults.standard.string(forKey: "end4mac.statusMode") ?? "Distro" {
+        didSet { UserDefaults.standard.set(statusMode, forKey: "end4mac.statusMode") }
+    }
     var customWallpaperPath: String?
 
     // World clock cities (real IANA time zones, editable in Settings).
@@ -503,6 +516,18 @@ final class ShellState {
 
     var presets: [ShellPreset] = ShellState.loadPresets()
     var activePresetID: String = "preset_1"
+
+    init() {
+        // Older builds froze whatever the status line said ("Up • 6h") into
+        // the custom status field. Drop that stale value and switch to live
+        // uptime, so the card shows the real time since boot again.
+        let saved = UserDefaults.standard.string(forKey: "end4mac.userCardStatus") ?? ""
+        if saved.range(of: #"^Up\s*[•·]\s*\d"#, options: .regularExpression) != nil {
+            userCardStatus = ""
+            UserDefaults.standard.removeObject(forKey: "end4mac.userCardStatus")
+            statusMode = "Uptime"
+        }
+    }
 
     private static var presetsFileURL: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -711,22 +736,29 @@ final class ShellState {
         showToast(title: "Applied preset", subtitle: preset.name, icon: "checkmark.circle")
     }
 
+    /// Saves the current look as a preset. The name field accepts
+    /// "name, description (optional)": the part after the first comma
+    /// becomes the preset's description.
     func saveNewPreset(name: String) {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
+        let parts = name.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false)
+        let presetName = parts.first.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        guard !presetName.isEmpty else { return }
+        let description = parts.count > 1
+            ? String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
+            : ""
         let preset = ShellPreset(
             id: UUID().uuidString,
-            name: trimmed,
-            subtitle: "Saved preset",
+            name: presetName,
+            subtitle: description.isEmpty ? "Saved preset" : description,
             seedHex: seedColorHex,
             isDark: isDark,
             scheme: scheme,
             barStyle: barStyle,
-            wallpaperPath: customWallpaperPath
+            wallpaperPath: customWallpaperPath ?? effectiveWallpaperPath
         )
         presets.insert(preset, at: 0)
         persistPresets()
-        showToast(title: "Saved preset", subtitle: trimmed, icon: "square.and.arrow.down")
+        showToast(title: "Saved preset", subtitle: presetName, icon: "square.and.arrow.down")
     }
 
     func removePreset(_ preset: ShellPreset) {

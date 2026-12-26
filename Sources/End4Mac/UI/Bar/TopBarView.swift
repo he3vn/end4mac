@@ -380,21 +380,11 @@ struct TopBarView: View {
         Button {
             openPopup(.battery)
         } label: {
-            HStack(spacing: 5) {
-                Text("\(monitor.batteryPercent)")
-                    .font(.system(size: 13, weight: .bold))
-                    .monospacedDigit()
-                Image(systemName: batterySymbol)
-                    .font(.system(size: 13, weight: .semibold))
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(Color.white.opacity(0.20))
-                    .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
-            )
-            .contentShape(Capsule())
+            // Reference frame: a battery-shaped capsule with the charge level
+            // filled from the left, the percentage number inside it and the
+            // little terminal nub on the right — not a separate icon.
+            BatteryCapsule(percent: monitor.batteryPercent, charging: monitor.isCharging)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .barPopupAnchor(.battery)
@@ -874,17 +864,6 @@ struct TopBarView: View {
         .help(help)
     }
 
-    private var batterySymbol: String {
-        if monitor.isCharging { return "battery.100.bolt" }
-        switch monitor.batteryPercent {
-        case 88...: return "battery.100"
-        case 63..<88: return "battery.75"
-        case 38..<63: return "battery.50"
-        case 13..<38: return "battery.25"
-        default: return "battery.0"
-        }
-    }
-
     private func barDate(_ date: Date) -> String {
         let df = DateFormatter()
         df.dateFormat = "EEE, dd/MM • h:mm a"
@@ -938,6 +917,46 @@ private struct DottedLeader: View {
             )
         }
         .allowsHitTesting(false)
+    }
+}
+
+/// Battery-shaped percentage capsule from the reference frame: rounded body
+/// filled from the left up to the current charge, the number printed inside
+/// and a small terminal nub on the trailing edge.
+private struct BatteryCapsule: View {
+    let percent: Int
+    let charging: Bool
+
+    var body: some View {
+        let level = max(0, min(100, percent))
+        HStack(spacing: 2.5) {
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(Color.white.opacity(0.24))
+                GeometryReader { geo in
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.white.opacity(charging ? 0.94 : 0.82))
+                        .frame(width: max(8, geo.size.width * CGFloat(level) / 100))
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                Text("\(level)")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(Color.black.opacity(0.72))
+                    .frame(maxWidth: .infinity)
+            }
+            .frame(width: 46, height: 23)
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.32), lineWidth: 0.8)
+            )
+            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                .fill(Color.white.opacity(0.58))
+                .frame(width: 2.5, height: 9)
+        }
+        .frame(height: 24)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Battery \(level) percent\(charging ? ", charging" : "")")
     }
 }
 

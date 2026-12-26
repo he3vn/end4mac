@@ -325,9 +325,13 @@ private struct UserCardWidget: View {
         let custom = state.descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
         return custom.isEmpty ? monitor.weatherQuip : custom
     }
+    /// The line under the name: a custom status if one was typed, otherwise
+    /// the live time since boot (Uptime) or the macOS version (Distro) —
+    /// the Settings → Quick → "Description text" choice.
     private var uptimeDisplay: String {
         let custom = state.userCardStatus.trimmingCharacters(in: .whitespacesAndNewlines)
-        return custom.isEmpty ? monitor.uptimeText : custom
+        if !custom.isEmpty { return custom }
+        return state.statusMode == "Uptime" ? monitor.uptimeText : monitor.macOSVersion
     }
 
     var body: some View {

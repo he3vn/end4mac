@@ -1039,28 +1039,39 @@ private struct BatteryCapsule: View {
 
     var body: some View {
         let level = max(0, min(100, percent))
-        HStack(spacing: 2) {
-            // One solid light capsule with the percentage printed in dark ink
-            // inside it, like macOS's own battery readout — never partially
-            // filled (a half-lit track made the number unreadable at 50%).
+        HStack(spacing: 1.6) {
+            // Reference frame: a compact glass battery pill the size of the
+            // status icons, brighter on the left and a little translucent on
+            // the right, with the percentage in large bold dark digits that
+            // nearly fill it.
             Text("\(level)")
-                .font(.system(size: 10.5, weight: .bold))
+                .font(.system(size: 13.5, weight: .bold, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(Color(red: 0.13, green: 0.15, blue: 0.15).opacity(0.92))
-                .frame(width: 33, height: 18)
+                .foregroundStyle(Color(red: 0.12, green: 0.14, blue: 0.14).opacity(0.92))
+                .frame(width: 27, height: 17)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color.white.opacity(charging ? 0.95 : 0.88))
+                    RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                stops: [
+                                    .init(color: Color.white.opacity(charging ? 0.96 : 0.92), location: 0.0),
+                                    .init(color: Color.white.opacity(charging ? 0.86 : 0.80), location: 0.55),
+                                    .init(color: Color.white.opacity(charging ? 0.72 : 0.60), location: 1.0)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.55), lineWidth: 0.6)
+                    RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.45), lineWidth: 0.5)
                 )
-            RoundedRectangle(cornerRadius: 1.2, style: .continuous)
-                .fill(Color.white.opacity(0.70))
-                .frame(width: 2, height: 7.5)
+            RoundedRectangle(cornerRadius: 1.0, style: .continuous)
+                .fill(Color.white.opacity(0.62))
+                .frame(width: 1.8, height: 7.5)
         }
-        .frame(height: 19)
+        .frame(height: 17)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Battery \(level) percent\(charging ? ", charging" : "")")
     }

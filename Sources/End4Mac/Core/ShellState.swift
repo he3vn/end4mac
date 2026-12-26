@@ -478,6 +478,10 @@ final class ShellState {
         didSet { UserDefaults.standard.set(statusMode, forKey: "end4mac.statusMode") }
     }
     var customWallpaperPath: String?
+    /// Bumped whenever the wallpaper changes (via preset, picker, or macOS sync)
+    /// so SwiftUI previews re-render immediately.
+    var wallpaperRevision: Int = 0
+    private var lastWallpaperChangeAt: Date = .distantPast
     var clockCompactStyle: Bool = UserDefaults.standard.bool(forKey: "end4mac.clockCompactStyle") {
         didSet { UserDefaults.standard.set(clockCompactStyle, forKey: "end4mac.clockCompactStyle") }
     }
@@ -581,14 +585,30 @@ final class ShellState {
         return NSWorkspace.shared.desktopImageURL(for: screen)?.path
     }
 
-    /// Wallpaper used for previews and fallback art. Always prefers the real
-    /// system wallpaper so the Settings preview matches what is on the desktop
-    /// even when the wallpaper was changed outside End4Mac.
+    /// Wallpaper used for previews and fallback art. During the brief window
+    /// after an in-app switch, prefers `customWallpaperPath` so the preview
+    /// updates instantly instead of showing the stale pre-commit macOS image;
+    /// otherwise reads the real system wallpaper so external changes show up.
     var effectiveWallpaperPath: String? {
+        if Date().timeIntervalSince(lastWallpaperChangeAt) < 2.0,
+           let custom = customWallpaperPath,
+           FileManager.default.fileExists(atPath: custom) {
+            return custom
+        }
         if let system = Self.systemWallpaperPath, FileManager.default.fileExists(atPath: system) {
             return system
         }
         return customWallpaperPath ?? presets.first?.wallpaperPath
+    }
+
+    func syncWallpaperFromSystemIfNeeded() {
+        guard Date().timeIntervalSince(lastWallpaperChangeAt) >= 2.0 else { return }
+        if let system = Self.systemWallpaperPath,
+           FileManager.default.fileExists(atPath: system),
+           customWallpaperPath != system {
+            customWallpaperPath = system
+            wallpaperRevision &+= 1
+        }
     }
     var seedColorHex: String = UserDefaults.standard.string(forKey: "end4mac.seedColorHex") ?? "#4B8B82" {
         didSet { UserDefaults.standard.set(seedColorHex, forKey: "end4mac.seedColorHex") }
@@ -932,10 +952,15 @@ final class ShellState {
         let oldPath = effectiveWallpaperPath
         let newPath = url.path
         customWallpaperPath = newPath
+        lastWallpaperChangeAt = Date()
+        wallpaperRevision &+= 1
         recordRecentWallpaper(newPath)
         let applySystem: @MainActor @Sendable () -> Void = {
             if let screen = NSScreen.main ?? NSScreen.screens.first {
                 try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
+            }
+            Task { @MainActor in
+                ShellState.shared.wallpaperRevision &+= 1
             }
         }
         if animate {
@@ -996,11 +1021,16 @@ final class ShellState {
 
             if let wp = preset.wallpaperPath, FileManager.default.fileExists(atPath: wp) {
                 customWallpaperPath = wp
+                lastWallpaperChangeAt = Date()
+                wallpaperRevision &+= 1
                 recordRecentWallpaper(wp)
                 let url = URL(fileURLWithPath: wp)
                 WallpaperRevealController.shared.reveal(newPath: wp, oldPath: oldWallpaper) {
                     if let screen = NSScreen.main ?? NSScreen.screens.first {
                         try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
+                    }
+                    Task { @MainActor in
+                        ShellState.shared.wallpaperRevision &+= 1
                     }
                 }
             }

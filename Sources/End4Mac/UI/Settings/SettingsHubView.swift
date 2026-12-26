@@ -88,9 +88,11 @@ struct SettingsHubView: View {
                 .stroke(theme.outlineVariant, lineWidth: 1)
         )
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            state.syncWallpaperFromSystemIfNeeded()
             wallpaperRefresh.toggle()
         }
         .onChange(of: state.showSettingsWindow) { _, _ in
+            state.syncWallpaperFromSystemIfNeeded()
             wallpaperRefresh.toggle()
         }
     }
@@ -891,6 +893,8 @@ struct SettingsHubView: View {
             HStack(alignment: .top, spacing: 16) {
                 // Wallpaper preview with the eyedropper (pick a new wallpaper).
                 let _ = wallpaperRefresh
+                let _ = state.wallpaperRevision
+                let previewPath = state.effectiveWallpaperPath
                 ZStack(alignment: .bottomTrailing) {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .fill(
@@ -901,10 +905,11 @@ struct SettingsHubView: View {
                             )
                         )
                         .overlay {
-                            if let path = state.effectiveWallpaperPath, let img = NSImage(contentsOfFile: path) {
+                            if let path = previewPath, let img = ShellState.cachedImage(at: path) {
                                 Image(nsImage: img)
                                     .resizable()
                                     .scaledToFill()
+                                    .id(path)
                             } else {
                                 VStack(spacing: 6) {
                                     Image(systemName: "photo.artframe")

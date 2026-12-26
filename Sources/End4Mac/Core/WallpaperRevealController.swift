@@ -64,21 +64,28 @@ final class WallpaperRevealController {
         // Step 1: let the oldImage frame paint on screen, then swap the real
         // macOS desktop wallpaper silently behind it before starting the oval.
         Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(70))
+            try? await Task.sleep(for: .milliseconds(35))
             guard self.generation == currentGen else { return }
             applyDesktopImage()
 
-            try? await Task.sleep(for: .milliseconds(40))
+            try? await Task.sleep(for: .milliseconds(25))
             guard self.generation == currentGen else { return }
-            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.78)) {
+            withAnimation(.timingCurve(0.25, 0.9, 0.35, 1.0, duration: 0.62)) {
                 model.scale = 1.0
             }
 
-            // Keep the fully expanded newImage up until macOS finishes its
-            // own desktop wallpaper commit, then drop the panel cleanly.
-            try? await Task.sleep(for: .milliseconds(1050))
+            // Let macOS settle the real desktop wallpaper as the oval finishes,
+            // then dissolve the overlay out smoothly instead of snapping off.
+            try? await Task.sleep(for: .milliseconds(640))
+            guard self.generation == currentGen else { return }
+            withAnimation(.easeOut(duration: 0.18)) {
+                model.overlayOpacity = 0.0
+            }
+
+            try? await Task.sleep(for: .milliseconds(190))
             guard self.generation == currentGen else { return }
             window.orderOut(nil)
+            window.contentView = nil
             self.panel = nil
         }
     }
@@ -90,6 +97,7 @@ private final class WallpaperRevealModel {
     let oldImage: NSImage?
     let newImage: NSImage
     var scale: CGFloat = 0.001
+    var overlayOpacity: Double = 1.0
 
     init(oldImage: NSImage?, newImage: NSImage) {
         self.oldImage = oldImage
@@ -120,12 +128,13 @@ private struct WallpaperOvalRevealView: View {
                     .mask(
                         Ellipse()
                             .frame(
-                                width: geo.size.width * 1.48 * model.scale,
-                                height: geo.size.height * 1.48 * model.scale
+                                width: geo.size.width * 1.44 * model.scale,
+                                height: geo.size.height * 1.44 * model.scale
                             )
                             .position(x: geo.size.width / 2, y: geo.size.height / 2)
                     )
             }
+            .opacity(model.overlayOpacity)
         }
         .ignoresSafeArea()
     }

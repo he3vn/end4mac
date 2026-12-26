@@ -70,10 +70,10 @@ enum BarStyle: String, CaseIterable, Codable, Identifiable {
     var id: String { rawValue }
     var icon: String {
         switch self {
-        case .hug: return "rectangle.tophalf.inset.filled"
-        case .float: return "capsule"
+        case .hug: return "arrow.down.right.and.arrow.up.left"
+        case .float: return "drop"
         case .islands: return "rectangle.split.3x1"
-        case .m3: return "square.grid.2x2"
+        case .m3: return "circle.grid.3x3"
         }
     }
 }
@@ -185,11 +185,10 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case quick = "Quick"
     case general = "General"
     case bar = "Bar"
-    case sound = "Sound"
     case desktop = "Desktop"
     case interface = "Interface"
     case services = "Services"
-    case macos = "macOS"
+    case hyprland = "Hyprland"
     case about = "About"
 
     var id: String { rawValue }
@@ -199,11 +198,10 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .quick: return "slider.horizontal.3"
         case .general: return "square.grid.2x2"
         case .bar: return "menubar.rectangle"
-        case .sound: return "speaker.wave.2"
         case .desktop: return "macwindow"
         case .interface: return "photo.on.rectangle"
         case .services: return "gearshape.2"
-        case .macos: return "apple.logo"
+        case .hyprland: return "display"
         case .about: return "info.circle"
         }
     }
@@ -272,9 +270,19 @@ final class ShellState {
     var converterFormat: String = UserDefaults.standard.string(forKey: "end4mac.converterFormat") ?? "PNG" {
         didSet { UserDefaults.standard.set(converterFormat, forKey: "end4mac.converterFormat") }
     }
-    var enabledWidgets: Set<WidgetKind> = [
-        .userCard, .worldClock, .imageConverter, .clock, .media, .weather, .cpu, .ram, .battery
-    ]
+    var enabledWidgets: Set<WidgetKind> = ShellState.loadEnabledWidgets() {
+        didSet { UserDefaults.standard.set(enabledWidgets.map(\.rawValue).sorted(), forKey: "end4mac.enabledWidgets") }
+    }
+
+    static func loadEnabledWidgets() -> Set<WidgetKind> {
+        let defaults: Set<WidgetKind> = [
+            .userCard, .worldClock, .imageConverter, .clock, .media, .weather, .cpu, .ram, .battery
+        ]
+        guard let saved = UserDefaults.standard.stringArray(forKey: "end4mac.enabledWidgets") else {
+            return defaults
+        }
+        return Set(saved.compactMap { WidgetKind(rawValue: $0) })
+    }
 
     // MARK: - Bar arrangement
 
@@ -526,6 +534,7 @@ final class ShellState {
             userCardStatus = ""
             UserDefaults.standard.removeObject(forKey: "end4mac.userCardStatus")
             statusMode = "Uptime"
+            UserDefaults.standard.set("Uptime", forKey: "end4mac.statusMode")
         }
     }
 

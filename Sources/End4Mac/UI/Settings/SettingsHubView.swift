@@ -41,34 +41,37 @@ struct SettingsHubView: View {
                 .padding(.bottom, 8)
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 18) {
                         switch state.selectedSettingsTab {
                         case .quick:
                             quickTab(theme: theme)
+                        case .general:
+                            generalTab(theme: theme)
                         case .bar:
+                            barAndScreenStyleSection(theme: theme)
                             barLayoutSection(theme: theme)
                             barShortcutsSection(theme: theme)
-                            barAndScreenSection(theme: theme)
-                        case .sound:
-                            soundMixerSection(theme: theme)
                         case .desktop:
-                            presetsSection(theme: theme)
+                            desktopWidgetsSection(theme: theme)
+                            worldClockSection(theme: theme)
                         case .interface:
-                            VStack(alignment: .leading, spacing: 20) {
-                                userCardSection(theme: theme)
-                                worldClockSection(theme: theme)
-                            }
-                        default:
-                            quickTab(theme: theme)
+                            userCardSection(theme: theme)
+                        case .services:
+                            soundMixerSection(theme: theme)
+                        case .hyprland:
+                            hyprlandTab(theme: theme)
+                        case .about:
+                            aboutTab(theme: theme)
                         }
                     }
                     .padding(.horizontal, 24)
+                    .padding(.top, 2)
                     .padding(.bottom, 24)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 980, height: 600)
+        .frame(width: 980, height: 640)
         .background(
             ZStack {
                 if theme.transparency {
@@ -90,38 +93,56 @@ struct SettingsHubView: View {
         }
     }
 
+    private var displayName: String {
+        let custom = state.userCardName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return custom.isEmpty ? monitor.username : custom
+    }
+
     private func sidebar(theme: MaterialTheme) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                Circle()
-                    .fill(theme.primary.opacity(0.25))
-                    .frame(width: 38, height: 38)
-                    .overlay(
+                ZStack {
+                    Circle().fill(theme.surfaceContainerHigh)
+                    if let image = state.userCardAvatarImage {
+                        Image(nsImage: image)
+                            .resizable()
+                            .interpolation(.high)
+                            .scaledToFill()
+                    } else {
                         Image(systemName: "person.fill")
                             .foregroundStyle(theme.primary)
-                    )
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(monitor.username)
+                    }
+                }
+                .frame(width: 40, height: 40)
+                .clipShape(Circle())
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(displayName)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(theme.onSurface)
+                        .lineLimit(1)
                     Text(monitor.macOSVersion)
                         .font(.system(size: 11))
                         .foregroundStyle(theme.onSurfaceVariant)
+                        .lineLimit(1)
                 }
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 16)
+            .padding(.horizontal, 14)
+            .padding(.top, 18)
 
             Button {
-                state.showToast(title: "Config", subtitle: "~/Library/Application Support/End4Mac", icon: "doc.text")
+                let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                    .appendingPathComponent("End4Mac", isDirectory: true)
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                NSWorkspace.shared.open(dir)
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "pencil")
                         .font(.system(size: 12))
                     Text("Config file")
                         .font(.system(size: 12, weight: .medium))
+                    Spacer(minLength: 0)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
                 .background(theme.surfaceContainerHigh)
@@ -130,6 +151,7 @@ struct SettingsHubView: View {
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 12)
+            .help("Open ~/Library/Application Support/End4Mac")
 
             VStack(spacing: 4) {
                 ForEach(SettingsTab.allCases) { tab in
@@ -141,35 +163,264 @@ struct SettingsHubView: View {
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: tab.icon)
-                                .font(.system(size: 13))
+                                .font(.system(size: 13, weight: selected ? .semibold : .regular))
                                 .frame(width: 18)
                             Text(tab.rawValue)
                                 .font(.system(size: 13, weight: selected ? .semibold : .regular))
                             Spacer()
                         }
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(selected ? theme.secondaryContainer : Color.clear)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.vertical, 9)
+                        .background(selected ? theme.secondaryContainer.opacity(theme.isDark ? 0.9 : 0.8) : Color.clear)
+                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                         .foregroundStyle(selected ? theme.onSurface : theme.onSurfaceVariant)
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.top, 6)
+            .padding(.top, 4)
 
             Spacer()
         }
     }
 
     private func quickTab(theme: MaterialTheme) -> some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 18) {
             wallpaperAndColorsSection(theme: theme)
-            userCardSection(theme: theme)
-            barAndScreenSection(theme: theme)
+            barAndScreenStyleSection(theme: theme)
+            identitySection(theme: theme)
             presetsSection(theme: theme)
+        }
+    }
+
+    private func generalTab(theme: MaterialTheme) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            barAndScreenSection(theme: theme)
+        }
+    }
+
+    // MARK: - Shared settings chrome
+
+    private func sectionHeader(_ title: String, icon: String, theme: MaterialTheme) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(theme.onSurface)
+                .frame(width: 28, height: 28)
+                .background(theme.surfaceContainerHigh)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(theme.onSurface)
+        }
+    }
+
+    private func optionGroup<Content: View>(title: String, icon: String, theme: MaterialTheme, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 9, weight: .semibold))
+                Text(title).font(.system(size: 11, weight: .medium))
+            }
+            .foregroundStyle(theme.onSurfaceVariant)
+            content()
+        }
+    }
+
+    private func settingsToggle(title: String, icon: String, isOn: Binding<Bool>, theme: MaterialTheme) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: icon).font(.system(size: 12, weight: .medium))
+            Text(title).font(.system(size: 12, weight: .medium))
+            Spacer(minLength: 6)
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.small)
+        }
+        .foregroundStyle(theme.onSurface)
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - Quick › Bar & Screen (functional, persisted)
+
+    private func barAndScreenStyleSection(theme: MaterialTheme) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeader("Bar & Screen", icon: "menubar.rectangle", theme: theme)
+            HStack(alignment: .top, spacing: 28) {
+                VStack(alignment: .leading, spacing: 14) {
+                    optionGroup(title: "Bar position", icon: "arrow.up.and.down", theme: theme) {
+                        barPositionOptions(theme: theme)
+                    }
+                    optionGroup(title: "Group style", icon: "square.stack.3d.up", theme: theme) {
+                        groupStyleOptions(theme: theme)
+                    }
+                }
+                Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 14) {
+                    optionGroup(title: "Bar style", icon: "rectangle.3.group", theme: theme) {
+                        barStyleOptions(theme: theme)
+                    }
+                    optionGroup(title: "Screen round corner", icon: "rectangle.inset.filled", theme: theme) {
+                        roundCornerOptions(theme: theme)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(theme: theme, cornerRadius: 18)
+    }
+
+    private func barPositionOptions(theme: MaterialTheme) -> some View {
+        HStack(spacing: 6) {
+            ForEach(BarPosition.allCases) { pos in
+                let supported = pos == .top || pos == .bottom
+                pillChoice(title: pos.rawValue, icon: pos.icon, selected: state.barPosition == pos, theme: theme) {
+                    guard supported else { return }
+                    state.barPosition = pos
+                }
+                .opacity(supported ? 1 : 0.38)
+                .help(supported ? "Place the bar at the \(pos.rawValue.lowercased()) of the screen" : "Vertical bars aren't supported on macOS yet — use Top or Bottom")
+            }
+        }
+    }
+
+    private func groupStyleOptions(theme: MaterialTheme) -> some View {
+        HStack(spacing: 6) {
+            ForEach(GroupStyle.allCases) { style in
+                pillChoice(title: style.rawValue, icon: style.icon, selected: state.groupStyle == style, theme: theme) {
+                    withAnimation(.spring(response: 0.25)) { state.groupStyle = style }
+                }
+            }
+        }
+    }
+
+    private func barStyleOptions(theme: MaterialTheme) -> some View {
+        HStack(spacing: 6) {
+            ForEach(BarStyle.allCases) { style in
+                pillChoice(title: style.rawValue, icon: style.icon, selected: state.barStyle == style, theme: theme) {
+                    withAnimation(.spring(response: 0.25)) { state.barStyle = style }
+                }
+            }
+        }
+    }
+
+    private func roundCornerOptions(theme: MaterialTheme) -> some View {
+        HStack(spacing: 6) {
+            ForEach(RoundCornerMode.allCases) { mode in
+                pillChoice(title: mode.rawValue, icon: mode.icon, selected: state.screenRoundCorner == mode, theme: theme) {
+                    state.screenRoundCorner = mode
+                }
+            }
+        }
+    }
+
+    // MARK: - Quick › User Card identity (hostname, description text)
+
+    private func identitySection(theme: MaterialTheme) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("User Card", icon: "person.crop.circle", theme: theme)
+
+            HStack(spacing: 10) {
+                Image(systemName: "server.rack")
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.onSurfaceVariant)
+                    .frame(width: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Hostname")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(theme.onSurface)
+                    Text("Requires authentication to change")
+                        .font(.system(size: 10))
+                        .foregroundStyle(theme.onSurfaceVariant)
+                }
+                Spacer()
+                Button {
+                    changeHostname()
+                } label: {
+                    Text(monitor.hostname)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(theme.onSurface)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 7)
+                        .background(theme.surfaceContainerHigh)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Change this Mac's host name (asks for your administrator password)")
+            }
+
+            Divider().opacity(0.12)
+
+            HStack(spacing: 10) {
+                Image(systemName: "text.alignleft")
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.onSurfaceVariant)
+                    .frame(width: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Description text")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(theme.onSurface)
+                    Text(state.statusMode == "Uptime"
+                         ? "Your User Card shows the real time since boot (\(monitor.uptimeText))"
+                         : "Your User Card shows the macOS version (\(monitor.macOSVersion))")
+                        .font(.system(size: 10))
+                        .foregroundStyle(theme.onSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                HStack(spacing: 6) {
+                    pillChoice(title: "Distro", icon: "shippingbox", selected: state.statusMode == "Distro", theme: theme) {
+                        state.statusMode = "Distro"
+                    }
+                    pillChoice(title: "Uptime", icon: "clock", selected: state.statusMode == "Uptime", theme: theme) {
+                        state.statusMode = "Uptime"
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(theme: theme, cornerRadius: 18)
+    }
+
+    private func changeHostname() {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Change Hostname"
+        alert.informativeText = "Enter a new name for this Mac (letters, numbers and hyphens). macOS will ask for your administrator password."
+        alert.addButton(withTitle: "Change")
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        field.stringValue = monitor.hostname
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")
+        guard !name.isEmpty, name.count <= 63, name.unicodeScalars.allSatisfy({ allowed.contains($0) }) else {
+            state.showToast(title: "Invalid hostname", subtitle: "Use letters, numbers and hyphens only", icon: "exclamationmark.triangle")
+            return
+        }
+        let script = "do shell script \"/usr/sbin/scutil --set HostName '\(name)' && /usr/sbin/scutil --set LocalHostName '\(name)' && /usr/sbin/scutil --set ComputerName '\(name)'\" with administrator privileges"
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        proc.arguments = ["-e", script]
+        let pipe = Pipe()
+        proc.standardError = pipe
+        proc.standardOutput = pipe
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            if proc.terminationStatus == 0 {
+                monitor.refreshHostname()
+                state.showToast(title: "Hostname changed", subtitle: name, icon: "checkmark.circle")
+            } else {
+                state.showToast(title: "Hostname not changed", subtitle: "Administrator approval is required", icon: "exclamationmark.triangle")
+            }
+        } catch {
+            state.showToast(title: "Hostname not changed", subtitle: error.localizedDescription, icon: "exclamationmark.triangle")
         }
     }
 
@@ -385,17 +636,11 @@ struct SettingsHubView: View {
     }
 
     private func wallpaperAndColorsSection(theme: MaterialTheme) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Label("Wallpaper & Colors", systemImage: "paintpalette")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(theme.onSurface)
-                Spacer()
-                paletteSwatches(theme: theme)
-            }
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeader("Wallpaper & Colors", icon: "paintpalette.fill", theme: theme)
 
-            HStack(spacing: 14) {
-                // Wallpaper preview card
+            HStack(alignment: .top, spacing: 16) {
+                // Wallpaper preview with the eyedropper (pick a new wallpaper).
                 let _ = wallpaperRefresh
                 ZStack(alignment: .bottomTrailing) {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -422,23 +667,24 @@ struct SettingsHubView: View {
                             }
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .frame(width: 240, height: 145)
+                        .frame(width: 248, height: 174)
 
                     Button {
                         pickWallpaper()
                     } label: {
                         Image(systemName: "eyedropper")
-                            .font(.system(size: 12, weight: .semibold))
-                            .padding(8)
-                            .background(theme.surfaceContainerHigh)
-                            .clipShape(Circle())
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(theme.onSurface)
+                            .frame(width: 34, height: 34)
+                            .background(.ultraThinMaterial, in: Circle())
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 0.6))
                     }
                     .buttonStyle(.plain)
-                    .padding(10)
+                    .padding(9)
+                    .help("Pick a new wallpaper: sets it on the desktop and takes its accent color (seed \(state.seedColorHex))")
                 }
 
-                VStack(spacing: 10) {
+                VStack(spacing: 8) {
                     HStack(spacing: 8) {
                         modeButton(title: "Light", icon: "sun.max", active: !state.isDark, theme: theme) {
                             // Choosing Light/Dark by hand leaves Automatic.
@@ -458,83 +704,46 @@ struct SettingsHubView: View {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                         ForEach(MaterialScheme.allCases) { scheme in
                             let selected = state.scheme == scheme
-                            // Live preview dots: this scheme's primary and
-                            // secondary-container colors from the current seed.
                             let preview = MaterialTheme(seedHex: state.seedColorHex, isDark: state.isDark, scheme: scheme, transparency: false)
                             Button {
                                 withAnimation(.spring(response: 0.25)) { state.scheme = scheme }
                             } label: {
-                                VStack(spacing: 3) {
-                                    HStack(spacing: 3) {
-                                        Image(systemName: scheme.icon)
-                                            .font(.system(size: 11))
-                                        Circle()
-                                            .fill(preview.primary)
-                                            .frame(width: 6, height: 6)
-                                            .overlay(Circle().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5))
-                                        Circle()
-                                            .fill(preview.secondaryContainer)
-                                            .frame(width: 6, height: 6)
-                                            .overlay(Circle().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5))
-                                    }
+                                HStack(spacing: 5) {
+                                    Image(systemName: scheme.icon)
+                                        .font(.system(size: 10.5))
                                     Text(scheme.rawValue)
-                                        .font(.system(size: 10, weight: .medium))
+                                        .font(.system(size: 10.5, weight: .medium))
                                         .lineLimit(1)
+                                    Circle()
+                                        .fill(preview.primary)
+                                        .frame(width: 5, height: 5)
                                 }
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 6)
-                                .background(selected ? theme.primary : theme.surfaceContainerHigh)
-                                .foregroundStyle(selected ? theme.onPrimary : theme.onSurface)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .padding(.vertical, 8)
+                                .padding(.horizontal, 4)
+                                .background(selected ? theme.selectedFill : theme.surfaceContainerHigh)
+                                .foregroundStyle(selected ? theme.onSelected : theme.onSurface)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             }
                             .buttonStyle(.plain)
-                            .help(scheme.summary)
+                            .help("\(scheme.rawValue): \(scheme.summary)")
                         }
                     }
                 }
+                .frame(height: 174)
             }
 
-            HStack(spacing: 24) {
-                Toggle(isOn: $state.transparencyEnabled) {
-                    Label("Transparency", systemImage: "square.on.square.dashed")
-                        .font(.system(size: 12))
-                        .foregroundStyle(theme.onSurface)
-                }
-                .toggleStyle(.switch)
-                .help("Glass blur behind the Settings window, floating Dock, widgets, menus and toasts. Off = solid cards.")
-
-                Toggle(isOn: $state.automaticTheme) {
-                    Label("Automatic", systemImage: "wand.and.stars")
-                        .font(.system(size: 12))
-                        .foregroundStyle(theme.onSurface)
-                }
-                .toggleStyle(.switch)
-                .help("Follows the macOS Light/Dark appearance and takes the accent color from your desktop wallpaper.")
+            HStack(spacing: 26) {
+                settingsToggle(title: "Transparency", icon: "square.on.square.dashed", isOn: $state.transparencyEnabled, theme: theme)
+                    .help("Glass blur behind the Settings window, floating Dock, widgets, menus and toasts. Off = solid cards.")
+                settingsToggle(title: "Automatic", icon: "wand.and.stars", isOn: $state.automaticTheme, theme: theme)
+                    .help("Follows the macOS Light/Dark appearance and takes the accent color from your desktop wallpaper.")
             }
-
-            Text(automaticCaption)
-                .font(.system(size: 10.5))
-                .foregroundStyle(theme.onSurfaceVariant)
-                .fixedSize(horizontal: false, vertical: true)
+            .help(automaticCaption)
         }
         .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(theme: theme, cornerRadius: 18)
-    }
-
-    /// The current seed color and the four colors it produces right now.
-    private func paletteSwatches(theme: MaterialTheme) -> some View {
-        HStack(spacing: 6) {
-            Text(state.seedColorHex)
-                .font(.system(size: 10, weight: .medium, design: .monospaced))
-                .foregroundStyle(theme.onSurfaceVariant)
-            ForEach(Array([theme.primary, theme.secondary, theme.tertiary, theme.secondaryContainer].enumerated()), id: \.offset) { _, color in
-                Circle()
-                    .fill(color)
-                    .frame(width: 12, height: 12)
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
-            }
-        }
-        .help("Accent color taken from the wallpaper, and the primary / secondary / tertiary colors the current scheme builds from it.")
     }
 
     private var automaticCaption: String {
@@ -1305,163 +1514,342 @@ struct SettingsHubView: View {
         return minutes == 0 ? "UTC\(sign)\(hours)" : String(format: "UTC%@%d:%02d", sign, hours, minutes)
     }
 
-    private func presetsSection(theme: MaterialTheme) -> some View {
+    // MARK: - Other tabs
+
+    private func desktopWidgetsSection(theme: MaterialTheme) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Presets", systemImage: "square.stack.3d.up")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(theme.onSurface)
-
-            HStack(spacing: 8) {
-                TextField("Name, description (optional)", text: $newPresetName)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(theme.surfaceContainerHigh)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .foregroundStyle(theme.onSurface)
-
-                Button {
-                    state.saveNewPreset(name: newPresetName.isEmpty ? "preset_\(state.presets.count + 1)" : newPresetName)
-                    newPresetName = ""
-                } label: {
-                    Label("New", systemImage: "plus")
-                        .font(.system(size: 12, weight: .semibold))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(theme.primary)
-                        .foregroundStyle(theme.onPrimary)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            }
-
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                ForEach(state.presets) { preset in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Circle()
-                                .fill(Color(nsColor: NSColor(hex: preset.seedHex) ?? .systemTeal))
-                                .frame(width: 24, height: 24)
-                                .overlay(
-                                    Text(String(preset.name.prefix(1)).uppercased())
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundStyle(.white)
-                                )
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(preset.name)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(theme.onSurface)
-                                Text(preset.subtitle)
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(theme.onSurfaceVariant)
-                            }
-                            Spacer()
-
-                            Menu {
-                                Button("Set Wallpaper...") {
-                                    pickWallpaperForPreset(preset)
-                                }
-                                Button("Apply") {
-                                    state.applyPreset(preset)
-                                }
-                                Divider()
-                                Button("Remove", role: .destructive) {
-                                    state.removePreset(preset)
-                                }
-                            } label: {
-                                Image(systemName: "ellipsis")
-                                    .rotationEffect(.degrees(90))
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(theme.onSurfaceVariant)
-                                    .frame(width: 24, height: 24)
-                            }
-                            .menuStyle(.borderlessButton)
-                            .fixedSize()
-                        }
-
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color(nsColor: NSColor(hex: preset.seedHex) ?? .systemTeal).opacity(0.85),
-                                        Color.black.opacity(0.55)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .overlay {
-                                if let wp = preset.wallpaperPath, let img = NSImage(contentsOfFile: wp) {
-                                    Image(nsImage: img)
-                                        .resizable()
-                                        .scaledToFill()
-                                }
-                            }
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .frame(height: 58)
-
-                        HStack {
-                            Spacer()
-                            Button("Remove") {
-                                state.removePreset(preset)
-                            }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11))
-                            .foregroundStyle(theme.onSurfaceVariant)
-
-                            Button("Apply") {
-                                state.applyPreset(preset)
-                            }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11, weight: .semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 5)
-                            .background(theme.surfaceContainerHigh)
-                            .clipShape(Capsule())
+            sectionHeader("Desktop Widgets", icon: "square.grid.2x2", theme: theme)
+            Text("Show or hide each desktop widget. With Free mode on (General → Lock widget positions off) drag any widget anywhere on it to move it.")
+                .font(.system(size: 11))
+                .foregroundStyle(theme.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 8) {
+                ForEach(DesktopWidgetID.allCases) { id in
+                    Toggle(isOn: Binding(
+                        get: { state.enabledWidgets.contains(id.widgetKind) },
+                        set: { _ in state.toggleWidget(id.widgetKind) }
+                    )) {
+                        Label(id.title, systemImage: id.widgetKind.icon)
+                            .font(.system(size: 12))
                             .foregroundStyle(theme.onSurface)
-                        }
                     }
-                    .padding(10)
-                    .background(theme.surfaceContainerHigh.opacity(0.55))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
                 }
             }
         }
         .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(theme: theme, cornerRadius: 18)
+    }
+
+    private func hyprlandTab(theme: MaterialTheme) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("Hyprland", icon: "display", theme: theme)
+            Text("End4Mac is a native macOS shell, so Hyprland (which is Linux-only) isn't required or bundled. The parts of the Hyprland + End4 setup it recreates on macOS:")
+                .font(.system(size: 11))
+                .foregroundStyle(theme.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 8) {
+                hyprlandRow("menubar.rectangle", "Top bar", "Built-in bar with arrange mode, bar position / style, group style and rounded screen corners.", theme: theme)
+                hyprlandRow("rectangle.3.group", "Workspaces & gestures", "Desktop/Workspace N switches Spaces with Mission Control; the shortcut strip switches to running apps across Spaces like the Dock.", theme: theme)
+                hyprlandRow("square.grid.2x2", "Desktop widgets", "Free-moving cards (User Card, Clock, Media, Weather, CPU, RAM, Battery, World Clock, Image Converter) with Free/Lock mode.", theme: theme)
+                hyprlandRow("circle.lefthalf.filled", "Material You colors", "Wallpaper-extracted seed, Material schemes, Light/Dark, Automatic and glass Transparency.", theme: theme)
+                hyprlandRow("speaker.wave.2", "Audio & media", "Per-app Sound mixer, real now-playing metadata and equalizer bars.", theme: theme)
+                hyprlandRow("lock", "Lock & notifications", "Lock Screen shortcut, notification cards and the End4Mac Settings shortcut.", theme: theme)
+            }
+            .padding(.top, 2)
+            Text("Hyprland config files (hyprland.conf, hyprpaper, waybar) don't apply on macOS. Everything End4Mac needs lives in ~/Library/Application Support/End4Mac.")
+                .font(.system(size: 10.5))
+                .foregroundStyle(theme.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(theme: theme, cornerRadius: 18)
+    }
+
+    private func hyprlandRow(_ icon: String, _ title: String, _ detail: String, theme: MaterialTheme) -> some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: icon)
+                .font(.system(size: 12))
+                .foregroundStyle(theme.primary)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(theme.onSurface)
+                Text(detail)
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func aboutTab(theme: MaterialTheme) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeader("About End4Mac", icon: "info.circle", theme: theme)
+            HStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(theme.primary.opacity(0.9))
+                        .frame(width: 64, height: 64)
+                    Image(systemName: "menubar.rectangle")
+                        .font(.system(size: 28, weight: .medium))
+                        .foregroundStyle(theme.onPrimary)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("End4Mac")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(theme.onSurface)
+                    Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")")
+                        .font(.system(size: 11))
+                        .foregroundStyle(theme.onSurfaceVariant)
+                    Text("A self-contained macOS desktop shell inspired by end-4's Hyprland setup and StableBar. Built with Swift, AppKit and SwiftUI.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(theme.onSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Divider().opacity(0.12)
+            VStack(alignment: .leading, spacing: 8) {
+                aboutRow("System", monitor.macOSVersion, theme: theme)
+                aboutRow("Host", monitor.hostname, theme: theme)
+                aboutRow("Config", "~/Library/Application Support/End4Mac", theme: theme)
+                aboutRow("License", "MIT • bar design credit to StableBar", theme: theme)
+            }
+            HStack(spacing: 10) {
+                Button {
+                    let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                        .appendingPathComponent("End4Mac", isDirectory: true)
+                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(dir)
+                } label: {
+                    Label("Open config folder", systemImage: "folder")
+                        .font(.system(size: 11, weight: .medium))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(theme.surfaceContainerHigh)
+                        .foregroundStyle(theme.onSurface)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                Button {
+                    NSWorkspace.shared.open(URL(string: "https://github.com/he3vn/end4mac")!)
+                } label: {
+                    Label("GitHub", systemImage: "link")
+                        .font(.system(size: 11, weight: .medium))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(theme.surfaceContainerHigh)
+                        .foregroundStyle(theme.onSurface)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(theme: theme, cornerRadius: 18)
+    }
+
+    private func aboutRow(_ title: String, _ value: String, theme: MaterialTheme) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(theme.onSurfaceVariant)
+                .frame(width: 70, alignment: .leading)
+            Text(value)
+                .font(.system(size: 11))
+                .foregroundStyle(theme.onSurface)
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func presetsSection(theme: MaterialTheme) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeader("Presets", icon: "photo.stack", theme: theme)
+
+            HStack(spacing: 16) {
+                HStack(spacing: 8) {
+                    Image(systemName: "plus.circle")
+                        .font(.system(size: 14))
+                    Text("New")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .foregroundStyle(theme.onSurface)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                TextField("Name, description (optional)", text: $newPresetName)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(theme.surfaceContainerHigh)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .foregroundStyle(theme.onSurface)
+                    .frame(maxWidth: .infinity)
+                    .onSubmit { createPreset() }
+
+                if !newPresetName.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Button {
+                        createPreset()
+                    } label: {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .frame(width: 32, height: 32)
+                            .background(theme.selectedFill)
+                            .foregroundStyle(theme.onSelected)
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Save this look as a preset (use “name, description” to add a description)")
+                }
+            }
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
+                ForEach(state.presets) { preset in
+                    presetCard(preset, theme: theme)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(theme: theme, cornerRadius: 18)
+    }
+
+    private func createPreset() {
+        let trimmed = newPresetName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        state.saveNewPreset(name: trimmed)
+        newPresetName = ""
+    }
+
+    private func presetCard(_ preset: ShellPreset, theme: MaterialTheme) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                Circle()
+                    .fill(theme.surfaceContainerHigh)
+                    .frame(width: 34, height: 34)
+                    .overlay(
+                        Text(String(preset.name.prefix(1)).uppercased())
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(theme.onSurface)
+                    )
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(preset.name)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(theme.onSurface)
+                        .lineLimit(1)
+                    Text(preset.subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(theme.onSurfaceVariant)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Menu {
+                    Button("Set Wallpaper…") { pickWallpaperForPreset(preset) }
+                    Button("Apply") { state.applyPreset(preset) }
+                    Divider()
+                    Button("Remove", role: .destructive) { state.removePreset(preset) }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .rotationEffect(.degrees(90))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(theme.onSurfaceVariant)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+            }
+
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(nsColor: NSColor(hex: preset.seedHex) ?? .systemTeal).opacity(0.85),
+                            Color.black.opacity(0.55)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .frame(height: 96)
+                .frame(maxWidth: .infinity)
+                .overlay {
+                    if let wp = preset.wallpaperPath, let img = NSImage(contentsOfFile: wp) {
+                        Image(nsImage: img)
+                            .resizable()
+                            .interpolation(.high)
+                            .scaledToFill()
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            HStack(spacing: 16) {
+                Spacer()
+                Button("Remove") {
+                    state.removePreset(preset)
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(theme.onSurfaceVariant)
+
+                Button("Apply") {
+                    state.applyPreset(preset)
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11.5, weight: .semibold))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 7)
+                .background(theme.surfaceContainerHigh)
+                .foregroundStyle(theme.onSurface)
+                .clipShape(Capsule())
+                .overlay(Capsule().strokeBorder(theme.outlineVariant, lineWidth: 0.6))
+                Spacer()
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.surfaceContainerHigh.opacity(0.30))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private func modeButton(title: String, icon: String, active: Bool, theme: MaterialTheme, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 4) {
+            VStack(spacing: 5) {
                 Image(systemName: icon)
-                    .font(.system(size: 13))
+                    .font(.system(size: 13, weight: active ? .semibold : .regular))
                 Text(title)
                     .font(.system(size: 11, weight: .medium))
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .background(active ? theme.primary : theme.surfaceContainerHigh)
-            .foregroundStyle(active ? theme.onPrimary : theme.onSurface)
+            .padding(.vertical, 11)
+            .background(active ? theme.selectedFill : theme.surfaceContainerHigh)
+            .foregroundStyle(active ? theme.onSelected : theme.onSurface)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(.plain)
     }
 
-    private func pillChoice(_ title: String, icon: String, selected: Bool, theme: MaterialTheme, action: @escaping () -> Void) -> some View {
+    private func pillChoice(title: String, icon: String, selected: Bool, theme: MaterialTheme, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: icon)
-                    .font(.system(size: 11))
+                    .font(.system(size: 10.5))
                 Text(title)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: 10.5, weight: .medium))
                     .lineLimit(1)
             }
             .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(selected ? theme.primary : theme.surfaceContainerHigh)
-            .foregroundStyle(selected ? theme.onPrimary : theme.onSurface)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 7)
+            .background(selected ? theme.selectedFill : theme.surfaceContainerHigh)
+            .foregroundStyle(selected ? theme.onSelected : theme.onSurface)
             .clipShape(Capsule())
             .contentShape(Capsule())
         }

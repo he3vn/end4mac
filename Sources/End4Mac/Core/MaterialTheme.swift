@@ -33,6 +33,11 @@ struct MaterialTheme {
     var onSurface: Color { palette.onSurface }
     var onSurfaceVariant: Color { palette.onSurfaceVariant }
     var outlineVariant: Color { palette.outlineVariant }
+    /// Fill + ink for a selected segmented/pill control (reference style:
+    /// light pill with dark glyph in Dark mode, dark pill with light glyph
+    /// in Light mode).
+    var selectedFill: Color { palette.selectedFill }
+    var onSelected: Color { palette.onSelected }
 
     // MARK: - Palette generation
 
@@ -93,6 +98,8 @@ struct MaterialTheme {
         let onSurface: Color
         let onSurfaceVariant: Color
         let outlineVariant: Color
+        let selectedFill: Color
+        let onSelected: Color
 
         init(seedHex: String, isDark: Bool, scheme: MaterialScheme, transparency: Bool) {
             let seed = MaterialTheme.seedHSL(seedHex)
@@ -127,6 +134,8 @@ struct MaterialTheme {
             onSurface = isDark ? Color.white.opacity(0.92) : Color.black.opacity(0.88)
             onSurfaceVariant = isDark ? Color.white.opacity(0.65) : Color.black.opacity(0.60)
             outlineVariant = isDark ? Color.white.opacity(0.07) : Color.black.opacity(0.10)
+            selectedFill = isDark ? Color.white.opacity(0.86) : Color.black.opacity(0.82)
+            onSelected = isDark ? Color.black.opacity(0.86) : Color.white
         }
     }
 

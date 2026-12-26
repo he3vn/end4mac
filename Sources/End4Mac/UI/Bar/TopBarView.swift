@@ -57,6 +57,18 @@ struct TopBarView: View {
     private let trailingInset: CGFloat = 2
     private let itemSpacing: CGFloat = 10
 
+    /// Extra side margin for the floating bar styles (Float, Islands) so the
+    /// bar's content sits inside its floating glass card.
+    private var sideInset: CGFloat {
+        switch state.barStyle {
+        case .hug, .m3: return 0
+        case .float: return 20
+        case .islands: return 8
+        }
+    }
+    private var leftEdgeInset: CGFloat { 6 + sideInset }
+    private var rightEdgeInset: CGFloat { trailingInset + sideInset }
+
     var body: some View {
         GeometryReader { geo in
             let barWidth = geo.size.width
@@ -64,6 +76,7 @@ struct TopBarView: View {
             let layout = makeLayout(barWidth: barWidth)
 
             ZStack(alignment: .topLeading) {
+                barBackdrop(layout: layout, barWidth: barWidth, barHeight: barHeight)
                 ForEach(BarItemID.allCases, id: \.self) { id in
                     if isAvailable(id, widths: measuredWidths), let x = layout.centers[id] {
                         arrangedItem(id, layout: layout)
@@ -148,7 +161,7 @@ struct TopBarView: View {
 
         // Left: battery, sound, mic, Wi‑Fi, Bluetooth, notifications, leader, workspace.
         let leftIDs: [BarItemID] = [.battery, .volume, .mic, .wifi, .bluetooth, .notifications, .leaderLeft, .workspace]
-        var x: CGFloat = 14
+        var x: CGFloat = 14 + sideInset
         for id in leftIDs where isAvailable(id, widths: widths) {
             let w = itemWidth(id, widths)
             centers[id] = x + w / 2
@@ -170,7 +183,7 @@ struct TopBarView: View {
         let rightIDs: [BarItemID] = [.leaderRight, .media]
         let rightWidths = rightIDs.map { itemWidth($0, widths) }
         let rightTotal = rightWidths.reduce(0, +) + itemSpacing * CGFloat(rightIDs.count - 1)
-        var rx = barWidth - trailingInset - rightTotal
+        var rx = barWidth - rightEdgeInset - rightTotal
         for (index, id) in rightIDs.enumerated() {
             centers[id] = rx + rightWidths[index] / 2
             rx += rightWidths[index] + itemSpacing
@@ -223,8 +236,8 @@ struct TopBarView: View {
         let halves = ordered.map { itemWidth($0, measuredWidths) / 2 }
         var xs = ordered.enumerated().map { index, id -> CGFloat in
             let half = halves[index]
-            let minX = half + 6
-            let maxX = max(minX, barWidth - trailingInset - half)
+            let minX = half + leftEdgeInset
+            let maxX = max(minX, barWidth - rightEdgeInset - half)
             return min(max(raw[id] ?? 0, minX), maxX)
         }
         func forward() {
@@ -242,11 +255,11 @@ struct TopBarView: View {
         forward()
         // If the row is still wider than the space after its anchors, slide the
         // overflow left as one block, then keep it inside the left margin.
-        let overflow = xs[count - 1] + halves[count - 1] - (barWidth - trailingInset)
+        let overflow = xs[count - 1] + halves[count - 1] - (barWidth - rightEdgeInset)
         if overflow > 0 {
             for i in xs.indices { xs[i] -= overflow }
         }
-        let underflow = (halves[0] + 6) - xs[0]
+        let underflow = (halves[0] + leftEdgeInset) - xs[0]
         if underflow > 0 {
             for i in xs.indices { xs[i] += underflow }
         }
@@ -270,7 +283,7 @@ struct TopBarView: View {
             let isDragging = draggingItem == id
             let isHovered = hoveredItem == id
             let slot = (layout.slotNumber[id.rawValue] ?? 0) + 1
-            barItem(id)
+            groupedItem(id)
                 .background(widthReader(id))
                 .padding(.horizontal, 4)
                 .padding(.vertical, 3)
@@ -316,8 +329,105 @@ struct TopBarView: View {
                 .help("Spot \(slot) — drag sideways to swap this item with another spot")
                 .zIndex(isDragging ? 10 : 1)
         } else {
-            barItem(id)
+            groupedItem(id)
                 .background(widthReader(id))
+        }
+    }
+
+    /// Applies the Group style from Settings → Quick → Bar & Screen:
+    /// No (items free on the wallpaper), Pills (grouped widgets share a
+    /// subtle capsule) or Separated (every interactive item gets its own pill).
+    @ViewBuilder
+    private func groupedItem(_ id: BarItemID) -> some View {
+        switch state.groupStyle {
+        case .no:
+            barItem(id)
+        case .separated:
+            if id == .battery || id == .leaderLeft || id == .leaderRight {
+                barItem(id)
+            } else {
+                barItem(id)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Capsule(style: .continuous).fill(Color.white.opacity(0.13)))
+            }
+        case .pills:
+            if [.workspace, .weather, .focus, .date, .media].contains(id) {
+                barItem(id)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .background(Capsule(style: .continuous).fill(Color.white.opacity(0.13)))
+            } else {
+                barItem(id)
+            }
+        }
+    }
+
+    /// Bar style backdrop from Settings → Quick → Bar & Screen:
+    /// Hug (transparent, hugs the wallpaper — the reference look),
+    /// Float (one floating glass capsule), Islands (a glass capsule behind
+    /// each group) and M3 (a full-width tinted Material bar).
+    @ViewBuilder
+    private func barBackdrop(layout: BarLayout, barWidth: CGFloat, barHeight: CGFloat) -> some View {
+        let theme = state.theme
+        switch state.barStyle {
+        case .hug:
+            EmptyView()
+        case .float:
+            RoundedRectangle(cornerRadius: 17, style: .continuous)
+                .fill(Color.white.opacity(0.10))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 17, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.13), lineWidth: 0.8)
+                )
+                .frame(width: max(0, barWidth - 24), height: 34)
+                .position(x: barWidth / 2, y: barHeight / 2)
+                .allowsHitTesting(false)
+        case .islands:
+            let groups: [[BarItemID]] = [
+                [.battery, .volume, .mic, .wifi, .bluetooth, .notifications],
+                [.workspace, .weather, .focus, .date, .input],
+                [.leaderRight, .media]
+            ]
+            ForEach(Array(groups.enumerated()), id: \.offset) { _, ids in
+                let rects = ids.compactMap { id -> (CGFloat, CGFloat)? in
+                    guard isAvailable(id, widths: measuredWidths), let c = layout.centers[id] else { return nil }
+                    let w = itemWidth(id, measuredWidths)
+                    return (c - w / 2, c + w / 2)
+                }
+                if let minX = rects.map({ $0.0 }).min(), let maxX = rects.map({ $0.1 }).max() {
+                    let w = max(0, maxX - minX + 18)
+                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                        .fill(Color.white.opacity(0.10))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.7)
+                        )
+                        .frame(width: w, height: 32)
+                        .position(x: (minX + maxX) / 2, y: barHeight / 2)
+                        .allowsHitTesting(false)
+                }
+            }
+        case .m3:
+            // Always a dark tinted surface so the bar's white ink stays readable.
+            let fill = theme.isDark
+                ? theme.surfaceContainer.opacity(0.94)
+                : Color.black.opacity(0.72)
+            UnevenRoundedRectangle(
+                topLeadingRadius: state.barPosition == .bottom ? 18 : 0,
+                bottomLeadingRadius: state.barPosition == .bottom ? 0 : 18,
+                bottomTrailingRadius: state.barPosition == .bottom ? 0 : 18,
+                topTrailingRadius: state.barPosition == .bottom ? 18 : 0,
+                style: .continuous
+            )
+            .fill(fill)
+            .overlay(alignment: state.barPosition == .bottom ? .top : .bottom) {
+                Rectangle()
+                    .fill(theme.outlineVariant.opacity(2.0))
+                    .frame(height: 0.6)
+            }
+            .frame(width: barWidth, height: barHeight)
+            .allowsHitTesting(false)
         }
     }
 

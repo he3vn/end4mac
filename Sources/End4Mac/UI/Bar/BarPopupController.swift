@@ -205,12 +205,14 @@ final class BarPopupController {
         } else {
             anchorMid = barFrame.minX + fallbackAnchorRatio(kind) * barFrame.width
         }
-        let topY = barFrame.minY - gapBelowBar
         var x = anchorMid - width / 2
         x = max(screen.frame.minX + screenMargin, min(x, screen.frame.maxX - screenMargin - width))
-        // Prefer aligning the popup's leading edge with its widget when the
-        // centered position would clip off-screen (matches StableBar).
-        return NSRect(x: x, y: topY - height, width: width, height: height)
+        // Popups hang below a top bar and open above a bottom bar.
+        let barAtBottom = barFrame.midY < screen.frame.midY
+        let y = barAtBottom
+            ? barFrame.maxY + gapBelowBar
+            : barFrame.minY - gapBelowBar - height
+        return NSRect(x: x, y: y, width: width, height: height)
     }
 
     private func fallbackAnchorRatio(_ kind: BarPopupKind) -> CGFloat {

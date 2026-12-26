@@ -13,6 +13,8 @@ final class ShellWindowManager {
     private var dockPanel: NSPanel?
     private var settingsPanel: NSPanel?
     private var statusItem: NSStatusItem?
+    private var cornerPanel: NSPanel?
+    private var screenObservers: [NSObjectProtocol] = []
 
     private var isPositioningPanels = false
     private var currentScale: CGFloat = 1
@@ -23,22 +25,18 @@ final class ShellWindowManager {
         // End4Mac now ships its own built-in bar; StableBar is no longer needed.
         setupWidgetPanels()
         setupBarPanel()
+        setupScreenCornerOverlay()
         setupNotificationPanel()
         observeSettingsToggle()
         observeLayoutRequests()
+        observeBarAndScreen()
     }
 
     // MARK: - Built-in bar
 
     private func setupBarPanel() {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
-        let barHeight: CGFloat = 44
-        let barFrame = NSRect(
-            x: screen.frame.minX,
-            y: screen.frame.maxY - barHeight,
-            width: screen.frame.width,
-            height: barHeight
-        )
+        let barFrame = barFrame(for: screen)
         let panel = makePanel(frame: barFrame, level: NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1))
         // Show on every regular Desktop, but never float over a full-screen
         // app: the bar overlays only the desktop Spaces it belongs to.
@@ -46,10 +44,129 @@ final class ShellWindowManager {
         panel.isMovableByWindowBackground = false
         panel.hidesOnDeactivate = false
         panel.acceptsMouseMovedEvents = true
-        panel.contentView = NSHostingView(rootView: TopBarView().frame(width: screen.frame.width, height: barHeight))
+        panel.contentView = NSHostingView(rootView: TopBarView())
         panel.orderFrontRegardless()
         barPanel = panel
         BarPopupController.shared.configure(barWindow: panel)
+    }
+
+    /// Frame of the built-in bar: top of the screen by default, bottom when
+    /// the person picks Bottom in Settings → Quick → Bar & Screen.
+    private func barFrame(for screen: NSScreen) -> NSRect {
+        let height: CGFloat = 44
+        let atBottom = ShellState.shared.barPosition == .bottom
+        return NSRect(
+            x: screen.frame.minX,
+            y: atBottom ? screen.frame.minY : screen.frame.maxY - height,
+            width: screen.frame.width,
+            height: height
+        )
+    }
+
+    private func repositionBar() {
+        guard let panel = barPanel, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        panel.setFrame(barFrame(for: screen), display: true)
+    }
+
+    // MARK: - Rounded screen corners
+
+    private func setupScreenCornerOverlay() {
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        let panel = NSPanel(
+            contentRect: screen.frame,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
+        panel.contentView = ScreenCornerMaskView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        cornerPanel = panel
+        refreshScreenCorners()
+    }
+
+    /// Black corner masks drawn over the four screen corners, shown according
+    /// to Settings → Quick → Screen round corner (No / Yes / When not fullscreen).
+    private func refreshScreenCorners() {
+        guard let panel = cornerPanel else { return }
+        let mode = ShellState.shared.screenRoundCorner
+        let screen = mainScreen ?? NSScreen.main ?? NSScreen.screens.first
+        let visible: Bool
+        switch mode {
+        case .no: visible = false
+        case .yes: visible = true
+        case .whenNotFullscreen: visible = !hasFullscreenWindow()
+        }
+        guard visible else {
+            panel.orderOut(nil)
+            return
+        }
+        if let screen {
+            panel.setFrame(screen.frame, display: false)
+            panel.contentView?.frame = NSRect(origin: .zero, size: screen.frame.size)
+        }
+        panel.orderFrontRegardless()
+    }
+
+    private func hasFullscreenWindow() -> Bool {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
+              let screen = mainScreen ?? NSScreen.main ?? NSScreen.screens.first else { return false }
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        let screenW = screen.frame.width
+        let screenH = screen.frame.height
+        for info in list {
+            guard let owner = info[kCGWindowOwnerPID as String] as? Int32, owner != myPID,
+                  let layer = info[kCGWindowLayer as String] as? Int, layer == 0,
+                  let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
+                  let w = bounds["Width"], let h = bounds["Height"] else { continue }
+            if w >= screenW - 2 && h >= screenH - 2 { return true }
+        }
+        return false
+    }
+
+    private func observeBarAndScreen() {
+        observeBarPosition()
+        observeScreenCornerSetting()
+        let center = NotificationCenter.default
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+            screenObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.refreshScreenCorners() }
+            })
+        }
+        screenObservers.append(center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.repositionBar()
+                self?.refreshScreenCorners()
+            }
+        })
+    }
+
+    private func observeBarPosition() {
+        withObservationTracking {
+            _ = ShellState.shared.barPosition
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                BarPopupController.shared.dismiss(animated: false)
+                self?.repositionBar()
+                self?.observeBarPosition()
+            }
+        }
+    }
+
+    private func observeScreenCornerSetting() {
+        withObservationTracking {
+            _ = ShellState.shared.screenRoundCorner
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.refreshScreenCorners()
+                self?.observeScreenCornerSetting()
+            }
+        }
     }
 
     // MARK: - Desktop widgets (one free-moving panel per widget)
@@ -258,6 +375,21 @@ final class ShellWindowManager {
         panel.acceptsMouseMovedEvents = true
         panel.level = level
         return panel
+    }
+}
+
+/// Draws black outside a rounded rectangle, leaving the screen's rounded
+/// corners visible as black cut-outs on top of everything.
+private final class ScreenCornerMaskView: NSView {
+    override var isOpaque: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let radius: CGFloat = 16
+        let path = NSBezierPath(rect: bounds)
+        path.append(NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius))
+        path.windingRule = .evenOdd
+        NSColor.black.setFill()
+        path.fill()
     }
 }
 

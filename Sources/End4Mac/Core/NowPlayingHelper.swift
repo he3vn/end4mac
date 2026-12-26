@@ -164,7 +164,8 @@ final class NowPlayingHelper {
             appName: identity.name,
             elapsed: max(0, elapsed),
             duration: max(0, duration),
-            artworkData: lastArtworkData
+            artworkData: lastArtworkData,
+            bundleID: identity.bundleID
         ))
     }
 

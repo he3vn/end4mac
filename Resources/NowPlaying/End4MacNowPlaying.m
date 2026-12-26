@@ -214,14 +214,16 @@ __attribute__((visibility("default"))) void end4mac_now_playing_watch(void) {
         }];
     }
 
-    // The position moves on its own while something plays, and MediaRemote
-    // doesn't announce that; re-read once a second while it does.
+    // The position moves on its own while something plays and MediaRemote
+    // doesn't announce that, and a command an app ignores sends no
+    // notification either; re-read once a second. Identical results are not
+    // printed again, so this stays quiet while nothing changes.
     dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, gQueue);
     dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), NSEC_PER_SEC, 100 * NSEC_PER_MSEC);
     dispatch_source_set_event_handler(timer, ^{
         // End4Mac went away: don't linger as an orphan.
         if (getppid() == 1) exit(0);
-        if (gHasState && gPlaying) MRRead();
+        if (gHasState) MRRead();
     });
     dispatch_resume(timer);
 

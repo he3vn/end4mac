@@ -14,6 +14,8 @@ enum NowPlayingController {
         var elapsed: Double
         var duration: Double
         var artworkData: Data?
+        /// The regular app that owns the sound (Safari for its WebKit helper).
+        var bundleID: String = ""
     }
 
     private typealias GetInfo = @convention(c) (DispatchQueue, @escaping @convention(block) (CFDictionary?) -> Void) -> Void
@@ -237,16 +239,25 @@ enum NowPlayingController {
             if let data = artwork, data.count > 12_000_000 { artwork = nil }
 
             // Which app is playing: the bundle's display name via its PID when
-            // possible, otherwise whatever MediaRemote reports.
+            // possible (helpers attributed to the app responsible for them),
+            // otherwise whatever MediaRemote reports.
             var appName = ""
-            if let pid, pid > 0, let app = NSRunningApplication(processIdentifier: pid) {
-                appName = app.localizedName ?? ""
+            var appBundle = ""
+            if let pid, pid > 0 {
+                if let owner = AudioMixer.owningApp(for: pid_t(pid)) {
+                    appName = owner.localizedName ?? ""
+                    appBundle = owner.bundleIdentifier ?? ""
+                } else if let app = NSRunningApplication(processIdentifier: pid_t(pid)) {
+                    appName = app.localizedName ?? ""
+                    appBundle = app.bundleIdentifier ?? ""
+                }
             }
             if appName.isEmpty, let displayID, !displayID.isEmpty {
                 if let app = NSWorkspace.shared.runningApplications.first(where: {
                     $0.bundleIdentifier == displayID || $0.localizedName == displayID
                 }) {
                     appName = app.localizedName ?? displayID
+                    appBundle = app.bundleIdentifier ?? ""
                 } else {
                     appName = displayID
                 }
@@ -267,7 +278,8 @@ enum NowPlayingController {
                     appName: appName,
                     elapsed: 0,
                     duration: 0,
-                    artworkData: artwork
+                    artworkData: artwork,
+                    bundleID: appBundle
                 )
             }
 
@@ -279,7 +291,8 @@ enum NowPlayingController {
                 appName: appName,
                 elapsed: max(0, elapsed),
                 duration: max(0, duration),
-                artworkData: artwork
+                artworkData: artwork,
+                bundleID: appBundle
             )
         }
     }

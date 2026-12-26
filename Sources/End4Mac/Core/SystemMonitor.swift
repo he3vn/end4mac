@@ -52,6 +52,8 @@ final class SystemMonitor {
     var isMediaPlaying: Bool = false
     var mediaApp: String = ""
     var mediaAlbum: String = ""
+    /// Bundle ID of the app that owns the audio (Safari for its WebKit helper…).
+    var mediaBundleID: String = ""
     var mediaElapsed: Double = 0
     var mediaDuration: Double = 0
     var mediaUpdatedAt: Date = Date()
@@ -221,14 +223,16 @@ final class SystemMonitor {
     /// CoreAudio fallback when MediaRemote has nothing to show.
     private func applyNowPlaying(_ info: NowPlayingController.NowPlayingInfo?) {
         // MediaRemote sometimes has nothing for Safari/WebKit tab audio even
-        // while sound is coming out of it. In that case fall back to what
-        // CoreAudio sees playing, so the pill shows the app instead of "No
-        // media". A paused MediaRemote track is also overridden when a real
-        // media app is outputting sound (for example another browser tab).
+        // while sound is coming out of it. Only then fall back to what
+        // CoreAudio sees playing. A real MediaRemote track is trusted even when
+        // paused: CoreAudio keeps reporting a paused browser tab as
+        // "outputting" (Twitch, YouTube…), so the same app must never override
+        // its own pause — only a *different* media app that is audibly playing
+        // takes over a paused track.
         let fallback = playingAudioFallback()
         let resolved: NowPlayingController.NowPlayingInfo? = {
             if let info, !info.title.isEmpty {
-                if !info.isPlaying, let fallback { return fallback }
+                if !info.isPlaying, let fallback, fallback.appName != info.appName { return fallback }
                 return info
             }
             return fallback
@@ -240,6 +244,7 @@ final class SystemMonitor {
             hasMedia = true
             isMediaPlaying = info.isPlaying
             mediaApp = info.appName
+            mediaBundleID = info.bundleID
             mediaElapsed = info.elapsed
             mediaDuration = info.duration
             mediaUpdatedAt = Date()
@@ -254,6 +259,7 @@ final class SystemMonitor {
             hasMedia = false
             isMediaPlaying = false
             mediaApp = ""
+            mediaBundleID = ""
             mediaElapsed = 0
             mediaDuration = 0
             mediaUpdatedAt = Date()
@@ -275,11 +281,31 @@ final class SystemMonitor {
             appName: app.name,
             elapsed: 0,
             duration: 0,
-            artworkData: nil
+            artworkData: nil,
+            bundleID: app.id
         )
     }
 
+    /// Where the track is right now, moved on from the last report while playing.
+    private func currentMediaPosition() -> Double {
+        guard mediaDuration > 0 else { return 0 }
+        var elapsed = mediaElapsed
+        if isMediaPlaying {
+            elapsed += max(0, Date().timeIntervalSince(mediaUpdatedAt))
+        }
+        return max(0, min(mediaDuration, elapsed))
+    }
+
     func mediaPlayPause() {
+        if NowPlayingHelper.shared.isActive, hasMedia {
+            // Answer the first click straight away; the helper's next line
+            // confirms the real state (and corrects this if the app ignores it).
+            if isMediaPlaying {
+                mediaElapsed = currentMediaPosition()
+            }
+            mediaUpdatedAt = Date()
+            isMediaPlaying.toggle()
+        }
         NowPlayingController.playPause()
         scheduleMediaRefresh()
     }

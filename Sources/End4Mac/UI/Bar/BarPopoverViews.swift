@@ -821,6 +821,19 @@ private struct SoundAppRow: View {
     private var isPinned: Bool { state.mixerPinnedApps.contains { $0.bundleID == app.id || $0.name == app.name } }
     private var muted: Bool { setting.muted }
 
+    /// Whether the app is actually playing right now. CoreAudio keeps a paused
+    /// browser tab's stream marked as outputting (Twitch, YouTube…), so when
+    /// MediaRemote says the media app is paused, trust that instead.
+    private var isPlayingNow: Bool {
+        guard app.playing else { return false }
+        let monitor = SystemMonitor.shared
+        if monitor.hasMedia, !monitor.isMediaPlaying,
+           app.id == monitor.mediaBundleID || app.name == monitor.mediaApp {
+            return false
+        }
+        return true
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
@@ -828,7 +841,7 @@ private struct SoundAppRow: View {
                 Text(app.name)
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
-                if app.playing {
+                if isPlayingNow {
                     PopupEqualizer(playing: true, height: 9)
                         .fixedSize()
                 }
@@ -836,7 +849,7 @@ private struct SoundAppRow: View {
                     boostBadge
                 }
                 Spacer(minLength: 4)
-                if isPinned && !app.playing {
+                if isPinned && !isPlayingNow {
                     Text("Pinned")
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(PopupStyle.foreground.opacity(0.45))

@@ -47,7 +47,6 @@ struct TopBarView: View {
     @State private var measuredWidths: [String: CGFloat] = [:]
     @State private var hoveredItem: BarItemID?
     @State private var draggingItem: BarItemID?
-    @State private var showCpuPopover: Bool = false
 
     private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
@@ -204,33 +203,42 @@ struct TopBarView: View {
 
                 // Right Island: quick tools + cream system capsule + gradient battery + CPU badge + power
                 HStack(spacing: 6) {
-                    islandToolButton("viewfinder", tint: softCreamInk.opacity(0.68), help: "Screenshot selection") {
+                    islandToolButton("viewfinder", tint: softCreamInk.opacity(0.72), help: "Screenshot selection") {
                         let task = Process()
                         task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
                         task.arguments = ["-i", "-c"]
                         try? task.run()
                     }
-                    islandToolButton("eyedropper", tint: softCreamInk.opacity(0.68), help: "Wallpaper & Colors") {
+                    islandToolButton("eyedropper", tint: softCreamInk.opacity(0.72), help: "Wallpaper & Colors") {
                         BarPopupController.shared.dismiss(animated: false)
                         state.selectedSettingsTab = .quick
                         state.showSettingsWindow = true
                     }
-                    Text(inputLanguage)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(softCreamInk.opacity(0.72))
-                        .padding(.horizontal, 3)
-                    islandToolButton(state.isDark ? "sun.max.fill" : "moon.fill", tint: softCreamInk.opacity(0.68), help: "Toggle Light / Dark") {
+                    islandToolButton("keyboard", tint: softCreamInk.opacity(0.72), help: "Input source (\(inputLanguage))") {
+                        openPopup(.clock)
+                    }
+                    islandToolButton(state.isDark ? "sun.max" : "moon", tint: softCreamInk.opacity(0.72), help: "Toggle Light / Dark") {
                         state.automaticTheme = false
                         withAnimation(.spring(response: 0.28)) { state.isDark.toggle() }
                     }
 
-                    // Signature frame_009 warm cream capsule with dark espresso icons
+                    // Signature frame_009 warm cream capsule: sound, mic, wifi, bluetooth, bell, battery
                     HStack(spacing: 8) {
                         volumeItem
                         micItem
                         wifiItem
                         bluetoothItem
                         notificationsItem
+                        if monitor.hasBattery {
+                            Button {
+                                openPopup(.battery)
+                            } label: {
+                                BatteryCapsule(percent: monitor.batteryPercent, charging: monitor.isCharging, warm: true)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .barPopupAnchor(.battery)
+                        }
                     }
                     .foregroundStyle(creamIconInk)
                     .shadow(color: .clear, radius: 0)
@@ -238,73 +246,35 @@ struct TopBarView: View {
                     .frame(height: 28)
                     .background(Capsule().fill(innerCreamPill))
 
-                    // Battery sits in its own mocha pill with warm cream gradient capsule
-                    if monitor.hasBattery {
-                        Button {
-                            openPopup(.battery)
-                        } label: {
-                            BatteryCapsule(percent: monitor.batteryPercent, charging: monitor.isCharging, warm: true)
-                                .padding(.horizontal, 6)
-                                .frame(height: 28)
-                                .background(Capsule().fill(innerDarkPill))
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .barPopupAnchor(.battery)
-                    }
-
+                    // Weather pill (replaces redundant system resources badge)
                     Button {
-                        showCpuPopover.toggle()
+                        openPopup(.weather)
                     } label: {
                         HStack(spacing: 5) {
                             ZStack {
                                 Circle()
                                     .fill(innerCreamPill)
-                                    .frame(width: 20, height: 20)
-                                Image(systemName: "cpu")
-                                    .font(.system(size: 9.5, weight: .bold))
+                                    .frame(width: 21, height: 21)
+                                Image(systemName: monitor.weatherSymbolName)
+                                    .font(.system(size: 10, weight: .semibold))
                                     .foregroundStyle(creamIconInk)
                             }
-                            Text("\(monitor.cpuPercent)")
-                                .font(.system(size: 11, weight: .semibold))
+                            Text(monitor.temperatureText)
+                                .font(.system(size: 11.5, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(softCreamInk)
                         }
                         .padding(.leading, 4)
-                        .padding(.trailing, 9)
+                        .padding(.trailing, 10)
                         .frame(height: 28)
                         .background(Capsule().fill(innerDarkPill))
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .popover(isPresented: $showCpuPopover, arrowEdge: .bottom) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("System Resources")
-                                .font(.system(size: 12.5, weight: .semibold))
-                            Divider().opacity(0.2)
-                            HStack(spacing: 16) {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text("CPU").font(.system(size: 10)).foregroundStyle(.secondary)
-                                    Text("\(monitor.cpuPercent)%").font(.system(size: 14, weight: .bold)).monospacedDigit()
-                                }
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text("RAM").font(.system(size: 10)).foregroundStyle(.secondary)
-                                    Text("\(monitor.ramPercent)%").font(.system(size: 14, weight: .bold)).monospacedDigit()
-                                }
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text("Battery").font(.system(size: 10)).foregroundStyle(.secondary)
-                                    Text("\(monitor.batteryPercent)%").font(.system(size: 14, weight: .bold)).monospacedDigit()
-                                }
-                            }
-                            Text(monitor.uptimeText)
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(14)
-                        .frame(width: 210)
-                    }
-                    .help("CPU \(monitor.cpuPercent)% • RAM \(monitor.ramPercent)%")
+                    .barPopupAnchor(.weather)
+                    .help(monitor.hasWeather ? "\(monitor.cityDisplay) • \(monitor.weatherCondition)" : "Weather")
 
+                    // Clean Power button: single cream scalloped seal with dark power icon
                     Button {
                         let task = Process()
                         task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
@@ -315,11 +285,8 @@ struct TopBarView: View {
                             Image(systemName: "seal.fill")
                                 .font(.system(size: 27))
                                 .foregroundStyle(innerCreamPill)
-                            Circle()
-                                .strokeBorder(creamIconInk, lineWidth: 1.6)
-                                .frame(width: 20, height: 20)
                             Image(systemName: "power")
-                                .font(.system(size: 10, weight: .bold))
+                                .font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(creamIconInk)
                         }
                         .frame(width: 28, height: 28)
@@ -1363,17 +1330,17 @@ private struct BatteryCapsule: View {
         let level = max(0, min(100, percent))
         let width: CGFloat = 29
         let height: CGFloat = 17
-        let ink = warm ? Color(red: 0.24, green: 0.17, blue: 0.12) : Color(red: 0.12, green: 0.14, blue: 0.14).opacity(0.92)
-        let nub = warm ? Color(red: 0.86, green: 0.73, blue: 0.64).opacity(0.75) : Color.white.opacity(0.62)
+        let ink = warm ? Color(red: 0.95, green: 0.88, blue: 0.82) : Color(red: 0.12, green: 0.14, blue: 0.14).opacity(0.92)
+        let nub = warm ? Color(red: 0.31, green: 0.22, blue: 0.15).opacity(0.82) : Color.white.opacity(0.62)
 
         HStack(spacing: 1.8) {
             ZStack(alignment: .leading) {
                 if warm {
-                    // Crisp two-tone charge fill matching frame_009's `58` pill
+                    // Inverted espresso battery pill sitting cleanly inside the cream/peach capsule
                     RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                        .fill(Color(red: 0.56, green: 0.47, blue: 0.41).opacity(0.92))
+                        .fill(Color(red: 0.31, green: 0.22, blue: 0.15).opacity(0.45))
                     Rectangle()
-                        .fill(Color(red: 0.91, green: 0.80, blue: 0.72))
+                        .fill(Color(red: 0.31, green: 0.22, blue: 0.15))
                         .frame(width: max(4, width * CGFloat(level) / 100.0))
                 } else {
                     RoundedRectangle(cornerRadius: 5.5, style: .continuous)
@@ -1390,7 +1357,7 @@ private struct BatteryCapsule: View {
                         )
                 }
                 Text("\(level)")
-                    .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                    .font(.system(size: 12, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(ink)
                     .frame(width: width, height: height, alignment: .center)
@@ -1399,7 +1366,7 @@ private struct BatteryCapsule: View {
             .clipShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                    .strokeBorder(warm ? Color(red: 0.91, green: 0.80, blue: 0.72).opacity(0.42) : Color.white.opacity(0.45), lineWidth: 0.6)
+                    .strokeBorder(warm ? Color(red: 0.31, green: 0.22, blue: 0.15).opacity(0.6) : Color.white.opacity(0.45), lineWidth: 0.7)
             )
             RoundedRectangle(cornerRadius: 1.0, style: .continuous)
                 .fill(nub)

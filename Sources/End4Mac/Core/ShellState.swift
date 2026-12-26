@@ -768,15 +768,25 @@ final class ShellState {
 
     // MARK: - User card personalisation
 
+    private static var imageCache: [String: NSImage] = [:]
+
+    static func cachedImage(at path: String) -> NSImage? {
+        if let hit = imageCache[path] { return hit }
+        guard let image = NSImage(contentsOfFile: path) else { return nil }
+        if imageCache.count > 16 { imageCache.removeAll(keepingCapacity: true) }
+        imageCache[path] = image
+        return image
+    }
+
     var userCardCircleImage: NSImage? {
-        if let path = userCardCircleImagePath, let image = NSImage(contentsOfFile: path) {
+        if let path = userCardCircleImagePath, let image = Self.cachedImage(at: path) {
             return image
         }
         return WidgetAssets.circleAvatar
     }
 
     var userCardAvatarImage: NSImage? {
-        if let path = userCardAvatarImagePath, let image = NSImage(contentsOfFile: path) {
+        if let path = userCardAvatarImagePath, let image = Self.cachedImage(at: path) {
             return image
         }
         return WidgetAssets.userAvatar

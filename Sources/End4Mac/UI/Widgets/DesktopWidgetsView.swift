@@ -1051,7 +1051,7 @@ private struct WeatherWidget: View {
 
     var body: some View {
         let thumbPath = ShellState.shared.weatherThumbnailPath
-        let thumbImg = thumbPath.flatMap { NSImage(contentsOfFile: $0) }
+        let thumbImg = thumbPath.flatMap { ShellState.cachedImage(at: $0) }
 
         if let thumbImg {
             // Preset 2 (frame_009 / Santa Rosa): portrait card peeks out from

@@ -75,7 +75,7 @@ private extension View {
 /// tile, the RAM tile, the battery tile, the clock, media, weather, the user
 /// card, world clock, converter) can be dragged wherever the person likes.
 enum DesktopWidgetID: String, CaseIterable, Identifiable {
-    case userCard, worldClock, imageConverter, clock, media, weather, cpu, ram, battery
+    case userCard, worldClock, imageConverter, clock, media, weather, cpu, ram, battery, calendar
 
     var id: String { rawValue }
 
@@ -90,6 +90,7 @@ enum DesktopWidgetID: String, CaseIterable, Identifiable {
         case .cpu: return "CPU"
         case .ram: return "RAM"
         case .battery: return "Battery"
+        case .calendar: return "Calendar"
         }
     }
 
@@ -104,6 +105,7 @@ enum DesktopWidgetID: String, CaseIterable, Identifiable {
         case .cpu: return .cpu
         case .ram: return .ram
         case .battery: return .battery
+        case .calendar: return .calendar
         }
     }
 
@@ -111,10 +113,11 @@ enum DesktopWidgetID: String, CaseIterable, Identifiable {
     var designSize: CGSize {
         switch self {
         case .userCard: return CGSize(width: 276, height: 372)
-        case .worldClock, .imageConverter: return CGSize(width: 276, height: 252)
-        case .clock: return CGSize(width: 420, height: 300)
-        case .media, .weather: return CGSize(width: 420, height: 120)
-        case .cpu, .ram, .battery: return CGSize(width: 132, height: 120)
+        case .worldClock, .imageConverter, .calendar: return CGSize(width: 276, height: 244)
+        case .clock: return CGSize(width: 420, height: 240)
+        case .media: return CGSize(width: 420, height: 114)
+        case .weather: return CGSize(width: 420, height: 116)
+        case .cpu, .ram, .battery: return CGSize(width: 132, height: 118)
         }
     }
 
@@ -131,6 +134,7 @@ enum DesktopWidgetID: String, CaseIterable, Identifiable {
         case .cpu: return CGPoint(x: 1476, y: 948)
         case .ram: return CGPoint(x: 1620, y: 948)
         case .battery: return CGPoint(x: 1764, y: 948)
+        case .calendar: return CGPoint(x: 1186, y: 804)
         }
     }
 }
@@ -151,12 +155,27 @@ struct DesktopWidgetPanelView: View {
 
     var body: some View {
         let theme = state.theme
+        let activeDesignSize: CGSize = (id == .userCard && state.userCardCompactStyle)
+            ? CGSize(width: 276, height: 244)
+            : id.designSize
         content(theme: theme)
-            .frame(width: id.designSize.width, height: id.designSize.height, alignment: .topLeading)
+            .frame(width: activeDesignSize.width, height: activeDesignSize.height, alignment: .topLeading)
             .contentShape(Rectangle())
             .background(WidgetWindowReader { window in
                 if panelWindow !== window { panelWindow = window }
             })
+            .contextMenu {
+                Button("Desktop Menu…") {
+                    DesktopMenuController.shared.show(at: NSEvent.mouseLocation)
+                }
+                Button(state.lockWidgetPositions ? "Unlock Widgets" : "Lock Widgets") {
+                    state.lockWidgetPositions.toggle()
+                }
+                Divider()
+                Button("End4Mac Settings…") {
+                    state.showSettingsWindow = true
+                }
+            }
             .highPriorityGesture(widgetDragGesture, including: state.lockWidgetPositions ? .none : .all)
             .onReceive(clockTimer) { now = $0 }
     }
@@ -193,11 +212,17 @@ struct DesktopWidgetPanelView: View {
     private func content(theme: MaterialTheme) -> some View {
         switch id {
         case .userCard:
-            ZStack(alignment: .topLeading) {
-                BigCircleAvatarView(state: state)
-                    .frame(width: 276, height: 276)
+            if state.userCardCompactStyle {
                 UserCardWidget(theme: theme, state: state, monitor: monitor)
-                    .offset(y: 120)
+                    .frame(width: 276, height: 244, alignment: .topLeading)
+                    .clipShape(RoundedRectangle(cornerRadius: widgetCardRadius, style: .continuous))
+            } else {
+                ZStack(alignment: .topLeading) {
+                    BigCircleAvatarView(state: state)
+                        .frame(width: 276, height: 276)
+                    UserCardWidget(theme: theme, state: state, monitor: monitor)
+                        .offset(y: 120)
+                }
             }
         case .worldClock:
             WorldClockWidget(theme: theme, now: now, city: monitor.cityDisplay)
@@ -209,6 +234,8 @@ struct DesktopWidgetPanelView: View {
             MediaWidget(theme: theme)
         case .weather:
             WeatherWidget(theme: theme, monitor: monitor)
+        case .calendar:
+            CalendarWidget(theme: theme, now: now)
         case .cpu:
             ResourceTileWidget(
                 title: "CPU",
@@ -239,14 +266,18 @@ struct DesktopWidgetPanelView: View {
 
 /// Fits a widget's 1080p design onto smaller displays.
 struct ScaledWidgetPanel: View {
+    @Bindable var state = ShellState.shared
     let id: DesktopWidgetID
     let scale: CGFloat
 
     var body: some View {
+        let designSize: CGSize = (id == .userCard && state.userCardCompactStyle)
+            ? CGSize(width: 276, height: 244)
+            : id.designSize
         DesktopWidgetPanelView(id: id)
-            .frame(width: id.designSize.width, height: id.designSize.height, alignment: .topLeading)
+            .frame(width: designSize.width, height: designSize.height, alignment: .topLeading)
             .scaleEffect(scale, anchor: .topLeading)
-            .frame(width: id.designSize.width * scale, height: id.designSize.height * scale, alignment: .topLeading)
+            .frame(width: designSize.width * scale, height: designSize.height * scale, alignment: .topLeading)
     }
 }
 
@@ -346,15 +377,16 @@ private struct UserCardWidget: View {
     }
 
     var body: some View {
+        let h: CGFloat = state.userCardCompactStyle ? 244 : 252
         ZStack(alignment: .topLeading) {
-            backdrop
-            contentBox
+            backdrop(height: h)
+            contentBox(height: h - 98)
             avatarAndName
         }
-        .frame(width: 276, height: 252, alignment: .topLeading)
+        .frame(width: 276, height: h, alignment: .topLeading)
     }
 
-    private var backdrop: some View {
+    private func backdrop(height: CGFloat) -> some View {
         ZStack(alignment: .top) {
             VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
             if state.userCardCircleImagePath != nil, let image = state.userCardCircleImage {
@@ -362,7 +394,7 @@ private struct UserCardWidget: View {
                     .resizable()
                     .interpolation(.high)
                     .scaledToFill()
-                    .frame(width: 276, height: 252)
+                    .frame(width: 276, height: height)
                     .blur(radius: 28)
                     .saturation(1.15)
             } else if let image = WidgetAssets.userCardBackdrop {
@@ -370,7 +402,7 @@ private struct UserCardWidget: View {
                     .resizable()
                     .interpolation(.high)
                     .scaledToFill()
-                    .frame(width: 276, height: 252)
+                    .frame(width: 276, height: height)
             } else if let image = WidgetAssets.circleAvatar {
                 Image(nsImage: image)
                     .resizable()
@@ -384,7 +416,7 @@ private struct UserCardWidget: View {
             }
             state.userCardBackgroundColor.opacity(0.12)
         }
-        .frame(width: 276, height: 252)
+        .frame(width: 276, height: height)
         .clipped()
         .clipShape(RoundedRectangle(cornerRadius: widgetCardRadius, style: .continuous))
         .overlay(
@@ -393,7 +425,7 @@ private struct UserCardWidget: View {
         )
     }
 
-    private var contentBox: some View {
+    private func contentBox(height: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(state.userCardBackgroundColor.opacity(0.93))
@@ -417,9 +449,9 @@ private struct UserCardWidget: View {
                 actionButtons
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 18)
+            .padding(.bottom, 16)
         }
-        .frame(width: 240, height: 154)
+        .frame(width: 240, height: height)
         .offset(x: 18, y: 80)
     }
 
@@ -617,7 +649,7 @@ private struct WorldClockWidget: View {
 
             Spacer(minLength: 0)
         }
-        .frame(width: 276, height: 252)
+        .frame(width: 276, height: 244)
         .widgetCard()
     }
 
@@ -764,9 +796,9 @@ private struct ImageConverterWidget: View {
             }
             .padding(.leading, 20)
             .padding(.trailing, 36)
-            .padding(.bottom, 29)
+            .padding(.bottom, 24)
         }
-        .frame(width: 276, height: 252)
+        .frame(width: 276, height: 244)
         .widgetCard()
     }
 
@@ -845,36 +877,52 @@ private struct BigClockWidget: View {
         let minute = format("mm")
         let monthDay = format("MMM EEE").uppercased()
         let day = format("dd")
+        let compact = ShellState.shared.clockCompactStyle
 
-        ZStack(alignment: .top) {
-            VStack(spacing: -30) {
+        if compact {
+            // Preset 2 (frame_009.jpg): stacked 11 / 33 + Wed, 22/07 directly under it
+            VStack(spacing: -18) {
                 Text(hour)
                 Text(minute)
+                Text(format("EEE, dd/MM"))
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .padding(.top, 18)
             }
-            .font(.system(size: 88, weight: .black, design: .rounded))
-            .foregroundStyle(ShellState.shared.widgetInkPrimary.opacity(0.8))
-            .shadow(color: ShellState.shared.widgetInkPrimary.opacity(0.45), radius: 0.6, x: 0, y: 0)
-            .shadow(color: Color.black.opacity(0.16), radius: 6, x: 0, y: 3)
-            .offset(y: -12)
+            .font(.system(size: 76, weight: .black, design: .rounded))
+            .foregroundStyle(Color(red: 0.25, green: 0.21, blue: 0.19).opacity(0.92))
+            .shadow(color: Color.white.opacity(0.35), radius: 2, y: 1)
+            .frame(width: 420, height: 240, alignment: .center)
+        } else {
+            ZStack(alignment: .top) {
+                VStack(spacing: -30) {
+                    Text(hour)
+                    Text(minute)
+                }
+                .font(.system(size: 88, weight: .black, design: .rounded))
+                .foregroundStyle(ShellState.shared.widgetInkPrimary.opacity(0.8))
+                .shadow(color: ShellState.shared.widgetInkPrimary.opacity(0.45), radius: 0.6, x: 0, y: 0)
+                .shadow(color: Color.black.opacity(0.16), radius: 6, x: 0, y: 3)
+                .offset(y: -12)
 
-            VStack(spacing: 0) {
-                Text(monthDay)
-                    .font(.system(size: 15.5, weight: .bold, design: .rounded))
-                    .foregroundStyle(ShellState.shared.widgetAccentInk)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 40)
-                    .background(ShellState.shared.widgetAccentColor)
-                Text(day)
-                    .font(.system(size: 58, weight: .bold, design: .rounded))
-                    .foregroundStyle(ShellState.shared.widgetInkPrimary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(ShellState.shared.widgetBackgroundColor.opacity(0.95))
+                VStack(spacing: 0) {
+                    Text(monthDay)
+                        .font(.system(size: 15.5, weight: .bold, design: .rounded))
+                        .foregroundStyle(ShellState.shared.widgetAccentInk)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background(ShellState.shared.widgetAccentColor)
+                    Text(day)
+                        .font(.system(size: 58, weight: .bold, design: .rounded))
+                        .foregroundStyle(ShellState.shared.widgetInkPrimary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(ShellState.shared.widgetBackgroundColor.opacity(0.95))
+                }
+                .frame(width: 132, height: 120)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(maxHeight: .infinity, alignment: .bottom)
             }
-            .frame(width: 132, height: 120)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .frame(maxHeight: .infinity, alignment: .bottom)
+            .frame(width: 420, height: 300)
         }
-        .frame(width: 420, height: 300)
     }
 
     private func format(_ format: String) -> String {
@@ -966,12 +1014,12 @@ private struct MediaWidget: View {
                 .help("Next")
             }
             .padding(.horizontal, 8)
-            .frame(height: 42)
+            .frame(height: 40)
             .background(Color.white.opacity(0.1))
             .clipShape(Capsule())
-            .offset(x: 276, y: 68)
+            .offset(x: 276, y: 64)
         }
-        .frame(width: 420, height: 120, alignment: .topLeading)
+        .frame(width: 420, height: 114, alignment: .topLeading)
         .widgetCard()
     }
 }
@@ -983,49 +1031,96 @@ private struct WeatherWidget: View {
     var monitor: SystemMonitor
 
     var body: some View {
+        let thumbPath = ShellState.shared.weatherThumbnailPath
+        let hasThumb = thumbPath.flatMap { NSImage(contentsOfFile: $0) } != nil
+
         ZStack(alignment: .topLeading) {
-            Text(monitor.temperatureText)
-                .font(.system(size: 40, weight: .bold, design: .rounded))
-                .foregroundStyle(ShellState.shared.widgetInkPrimary.opacity(0.92))
-                .offset(x: 14, y: 14)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(monitor.hasWeather ? monitor.weatherCondition : "Fetching weather…")
-                    .font(.system(size: 15, weight: .medium, design: .rounded))
-                    .foregroundStyle(ShellState.shared.widgetInkSecondary)
-                Text(monitor.cityDisplay)
-                    .font(.system(size: 13, weight: .regular, design: .rounded))
-                    .foregroundStyle(ShellState.shared.widgetInkTertiary)
+            if let thumbPath, let thumbImg = NSImage(contentsOfFile: thumbPath) {
+                Image(nsImage: thumbImg)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFill()
+                    .frame(width: 92, height: 92)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .offset(x: 12, y: 12)
             }
-            .lineLimit(1)
-            .offset(x: 114, y: 18)
 
-            ZStack {
-                Image(systemName: "seal.fill")
-                    .font(.system(size: 46))
-                    .foregroundStyle(ShellState.shared.widgetAccentColor)
-                Image(systemName: monitor.weatherSymbolName)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(ShellState.shared.widgetAccentInk)
-            }
-            .frame(width: 46, height: 46)
-            .offset(x: 352, y: 15)
+            if hasThumb {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(monitor.temperatureText)
+                        .font(.system(size: 28, weight: .bold, design: .rounded))
+                        .foregroundStyle(ShellState.shared.widgetInkPrimary.opacity(0.95))
+                    Text(monitor.cityDisplay)
+                        .font(.system(size: 11.5, weight: .regular, design: .rounded))
+                        .foregroundStyle(ShellState.shared.widgetInkTertiary)
+                    Text(monitor.hasWeather ? monitor.weatherCondition : "Fetching weather…")
+                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .foregroundStyle(ShellState.shared.widgetInkSecondary)
+                }
+                .lineLimit(1)
+                .offset(x: 116, y: 14)
 
-            HStack(spacing: 9) {
-                stat("humidity.fill", monitor.hasWeather ? "\(monitor.humidity)%" : "--")
-                stat("cloud.fill", monitor.hasWeather ? "\(monitor.cloudCover)%" : "--")
-                stat("wind", monitor.hasWeather ? String(format: "%.1f m/s", monitor.windSpeed) : "--")
-                stat("eye.fill", monitor.hasWeather ? String(format: "%.1f km", monitor.visibilityKm) : "--")
-            }
-            .offset(x: 21, y: 86)
+                ZStack {
+                    Image(systemName: "seal.fill")
+                        .font(.system(size: 40))
+                        .foregroundStyle(ShellState.shared.widgetAccentColor)
+                    Image(systemName: monitor.weatherSymbolName)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(ShellState.shared.widgetAccentInk)
+                }
+                .frame(width: 40, height: 40)
+                .offset(x: 364, y: 16)
 
-            VStack(alignment: .leading, spacing: 4) {
-                stat("sunrise.fill", monitor.sunrise)
-                stat("sunset.fill", monitor.sunset)
+                HStack(spacing: 10) {
+                    stat("humidity.fill", monitor.hasWeather ? "\(monitor.humidity)%" : "--")
+                    stat("cloud.fill", monitor.hasWeather ? "\(monitor.cloudCover)%" : "--")
+                    stat("wind", monitor.hasWeather ? String(format: "%.1f m/s", monitor.windSpeed) : "--")
+                }
+                .offset(x: 116, y: 88)
+            } else {
+                Text(monitor.temperatureText)
+                    .font(.system(size: 40, weight: .bold, design: .rounded))
+                    .foregroundStyle(ShellState.shared.widgetInkPrimary.opacity(0.92))
+                    .offset(x: 14, y: 14)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(monitor.hasWeather ? monitor.weatherCondition : "Fetching weather…")
+                        .font(.system(size: 15, weight: .medium, design: .rounded))
+                        .foregroundStyle(ShellState.shared.widgetInkSecondary)
+                    Text(monitor.cityDisplay)
+                        .font(.system(size: 13, weight: .regular, design: .rounded))
+                        .foregroundStyle(ShellState.shared.widgetInkTertiary)
+                }
+                .lineLimit(1)
+                .offset(x: 114, y: 18)
+
+                ZStack {
+                    Image(systemName: "seal.fill")
+                        .font(.system(size: 46))
+                        .foregroundStyle(ShellState.shared.widgetAccentColor)
+                    Image(systemName: monitor.weatherSymbolName)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(ShellState.shared.widgetAccentInk)
+                }
+                .frame(width: 46, height: 46)
+                .offset(x: 352, y: 15)
+
+                HStack(spacing: 9) {
+                    stat("humidity.fill", monitor.hasWeather ? "\(monitor.humidity)%" : "--")
+                    stat("cloud.fill", monitor.hasWeather ? "\(monitor.cloudCover)%" : "--")
+                    stat("wind", monitor.hasWeather ? String(format: "%.1f m/s", monitor.windSpeed) : "--")
+                    stat("eye.fill", monitor.hasWeather ? String(format: "%.1f km", monitor.visibilityKm) : "--")
+                }
+                .offset(x: 21, y: 86)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    stat("sunrise.fill", monitor.sunrise)
+                    stat("sunset.fill", monitor.sunset)
+                }
+                .offset(x: 341, y: 78)
             }
-            .offset(x: 341, y: 78)
         }
-        .frame(width: 420, height: 120, alignment: .topLeading)
+        .frame(width: 420, height: 116, alignment: .topLeading)
         .widgetCard()
     }
 
@@ -1073,7 +1168,7 @@ private struct ResourceTileWidget: View {
             }
             .offset(x: 14, y: 61)
         }
-        .frame(width: 132, height: 120, alignment: .topLeading)
+        .frame(width: 132, height: 118, alignment: .topLeading)
         .widgetCard(tint: tint)
     }
 }
@@ -1083,36 +1178,122 @@ private struct ResourceTileWidget: View {
 private struct CalendarWidget: View {
     let theme: MaterialTheme
     let now: Date
+    @State private var monthOffset: Int = 0
+
+    private struct DayCell: Identifiable {
+        let id: Int
+        let day: Int
+        let inMonth: Bool
+        let isToday: Bool
+    }
 
     var body: some View {
-        let cal = Calendar.current
-        let today = cal.component(.day, from: now)
-        let df = DateFormatter()
-        let _ = { df.dateFormat = "MMMM yyyy" }()
+        let cal = Calendar.mondayFirst
+        let displayedMonth = cal.date(byAdding: .month, value: monthOffset, to: now) ?? now
+        let cells = monthCells(for: displayedMonth, today: now, calendar: cal)
+        let title = monthTitle(displayedMonth)
 
-        VStack(alignment: .leading, spacing: 8) {
-            Text(df.string(from: now))
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(theme.onSurface)
-
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
-                ForEach(["M", "T", "W", "T", "F", "S", "S"], id: \.self) { d in
-                    Text(d)
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(theme.onSurfaceVariant)
-                }
-                ForEach(1...30, id: \.self) { day in
-                    Text("\(day)")
-                        .font(.system(size: 10, weight: day == today ? .bold : .regular))
-                        .frame(width: 22, height: 22)
-                        .background(day == today ? theme.onSurface : Color.clear)
-                        .foregroundStyle(day == today ? theme.surface : theme.onSurface)
-                        .clipShape(Circle())
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(title)
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(ShellState.shared.widgetInkPrimary)
+                Spacer()
+                HStack(spacing: 6) {
+                    Button { monthOffset -= 1 } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 10, weight: .bold))
+                            .frame(width: 22, height: 22)
+                            .background(Circle().strokeBorder(ShellState.shared.widgetInkSecondary.opacity(0.6), lineWidth: 1))
+                            .foregroundStyle(ShellState.shared.widgetInkPrimary)
+                    }
+                    .buttonStyle(.plain)
+                    Button { monthOffset += 1 } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                            .frame(width: 22, height: 22)
+                            .background(Circle().strokeBorder(ShellState.shared.widgetInkSecondary.opacity(0.6), lineWidth: 1))
+                            .foregroundStyle(ShellState.shared.widgetInkPrimary)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
+
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 5) {
+                ForEach(["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"], id: \.self) { d in
+                    Text(d)
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .foregroundStyle(ShellState.shared.widgetInkSecondary)
+                }
+                ForEach(cells) { cell in
+                    Text("\(cell.day)")
+                        .font(.system(size: 11, weight: cell.isToday ? .bold : .medium, design: .rounded))
+                        .frame(width: 24, height: 24)
+                        .background(
+                            Circle()
+                                .fill(cell.isToday ? ShellState.shared.widgetAccentColor : Color.clear)
+                        )
+                        .foregroundStyle(
+                            cell.isToday
+                                ? ShellState.shared.widgetAccentInk
+                                : (cell.inMonth ? ShellState.shared.widgetInkPrimary : ShellState.shared.widgetInkFaint.opacity(0.55))
+                        )
+                }
+            }
+            Spacer(minLength: 0)
         }
-        .padding(14)
-        .glassCard(theme: theme, cornerRadius: 20)
+        .padding(16)
+        .frame(width: 276, height: 244)
+        .widgetCard()
+    }
+
+    private func monthTitle(_ date: Date) -> String {
+        let df = DateFormatter()
+        df.dateFormat = "MMMM yyyy"
+        return df.string(from: date)
+    }
+
+    private func monthCells(for date: Date, today: Date, calendar: Calendar) -> [DayCell] {
+        guard let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: date)),
+              let daysRange = calendar.range(of: .day, in: .month, for: monthStart),
+              let prevMonth = calendar.date(byAdding: .month, value: -1, to: monthStart),
+              let prevRange = calendar.range(of: .day, in: .month, for: prevMonth) else {
+            return []
+        }
+        let weekday = calendar.component(.weekday, from: monthStart) // 1=Sun..7=Sat
+        let leading = (weekday + 5) % 7 // Mon=0..Sun=6
+        let prevTotal = prevRange.count
+
+        var cells: [DayCell] = []
+        var idx = 0
+        if leading > 0 {
+            for offset in (prevTotal - leading + 1)...prevTotal {
+                cells.append(DayCell(id: idx, day: offset, inMonth: false, isToday: false))
+                idx += 1
+            }
+        }
+        let todayComps = calendar.dateComponents([.year, .month, .day], from: today)
+        let monthComps = calendar.dateComponents([.year, .month], from: monthStart)
+        let isCurrentMonth = todayComps.year == monthComps.year && todayComps.month == monthComps.month
+        for d in daysRange {
+            cells.append(DayCell(id: idx, day: d, inMonth: true, isToday: isCurrentMonth && todayComps.day == d))
+            idx += 1
+        }
+        var nextDay = 1
+        while cells.count < 42 {
+            cells.append(DayCell(id: idx, day: nextDay, inMonth: false, isToday: false))
+            nextDay += 1
+            idx += 1
+        }
+        return cells
+    }
+}
+
+private extension Calendar {
+    static var mondayFirst: Calendar {
+        var cal = Calendar.current
+        cal.firstWeekday = 2
+        return cal
     }
 }
 

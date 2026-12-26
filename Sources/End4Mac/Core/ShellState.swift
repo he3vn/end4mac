@@ -151,6 +151,20 @@ struct ShellPreset: Identifiable, Codable, Equatable {
     var scheme: MaterialScheme
     var barStyle: BarStyle
     var wallpaperPath: String?
+    // Extended full-layout snapshot fields (optional for backwards compatibility).
+    var groupStyle: GroupStyle?
+    var barPosition: BarPosition?
+    var enabledWidgets: [WidgetKind]?
+    var widgetBackgroundHex: String?
+    var widgetTextHex: String?
+    var widgetAccentHex: String?
+    var userCardCircleImagePath: String?
+    var userCardAvatarImagePath: String?
+    var weatherThumbnailPath: String?
+    var clockCompactStyle: Bool?
+    var userCardCompactStyle: Bool?
+    var widgetPositions: [String: [Double]]?
+    var isLocked: Bool?
 }
 
 struct ToastNotification: Identifiable, Equatable {
@@ -179,6 +193,7 @@ struct WorldClockCity: Codable, Identifiable, Equatable {
 
 extension Notification.Name {
     static let resetWidgetPositions = Notification.Name("end4mac.resetWidgetPositions")
+    static let animateWidgetPositions = Notification.Name("end4mac.animateWidgetPositions")
 }
 
 enum SettingsTab: String, CaseIterable, Identifiable {
@@ -190,6 +205,11 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     case services = "Services"
     case hyprland = "Hyprland"
     case about = "About"
+    case profile = "Profile"
+
+    static var sidebarTabs: [SettingsTab] {
+        allCases.filter { $0 != .profile }
+    }
 
     var id: String { rawValue }
 
@@ -203,6 +223,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .services: return "gearshape.2"
         case .hyprland: return "display"
         case .about: return "info.circle"
+        case .profile: return "person.crop.circle"
         }
     }
 }
@@ -457,6 +478,57 @@ final class ShellState {
         didSet { UserDefaults.standard.set(statusMode, forKey: "end4mac.statusMode") }
     }
     var customWallpaperPath: String?
+    var clockCompactStyle: Bool = UserDefaults.standard.bool(forKey: "end4mac.clockCompactStyle") {
+        didSet { UserDefaults.standard.set(clockCompactStyle, forKey: "end4mac.clockCompactStyle") }
+    }
+    var userCardCompactStyle: Bool = UserDefaults.standard.bool(forKey: "end4mac.userCardCompactStyle") {
+        didSet { UserDefaults.standard.set(userCardCompactStyle, forKey: "end4mac.userCardCompactStyle") }
+    }
+    var weatherThumbnailPath: String? = UserDefaults.standard.string(forKey: "end4mac.weatherThumbnailPath") {
+        didSet {
+            if let weatherThumbnailPath {
+                UserDefaults.standard.set(weatherThumbnailPath, forKey: "end4mac.weatherThumbnailPath")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "end4mac.weatherThumbnailPath")
+            }
+        }
+    }
+    var avatarFolderPath: String = {
+        if let saved = UserDefaults.standard.string(forKey: "end4mac.avatarFolderPath"), !saved.isEmpty {
+            return saved
+        }
+        let repoAvatar = "/Users/papemalicksene/Downloads/hyprland/avatar"
+        if FileManager.default.fileExists(atPath: repoAvatar) {
+            return repoAvatar
+        }
+        return (NSHomeDirectory() as NSString).appendingPathComponent("Pictures/avatar")
+    }() {
+        didSet { UserDefaults.standard.set(avatarFolderPath, forKey: "end4mac.avatarFolderPath") }
+    }
+    var recentWallpapers: [String] = ShellState.loadRecentWallpapers() {
+        didSet { UserDefaults.standard.set(recentWallpapers, forKey: "end4mac.recentWallpapers") }
+    }
+
+    static func loadRecentWallpapers() -> [String] {
+        var list = UserDefaults.standard.stringArray(forKey: "end4mac.recentWallpapers") ?? []
+        let imageFolder = "/Users/papemalicksene/Downloads/hyprland/images"
+        if list.isEmpty, let items = try? FileManager.default.contentsOfDirectory(atPath: imageFolder) {
+            list = items.sorted().compactMap { file in
+                let ext = (file as NSString).pathExtension.lowercased()
+                guard ["jpg", "jpeg", "png", "webp"].contains(ext) else { return nil }
+                return (imageFolder as NSString).appendingPathComponent(file)
+            }
+        }
+        return list.filter { FileManager.default.fileExists(atPath: $0) }
+    }
+
+    func recordRecentWallpaper(_ path: String) {
+        guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else { return }
+        var updated = recentWallpapers.filter { $0 != path }
+        updated.insert(path, at: 0)
+        if updated.count > 12 { updated.removeLast(updated.count - 12) }
+        recentWallpapers = updated
+    }
 
     // World clock cities (real IANA time zones, editable in Settings).
     var worldClockCities: [WorldClockCity] = ShellState.loadWorldClockCities()
@@ -523,7 +595,9 @@ final class ShellState {
     }
 
     var presets: [ShellPreset] = ShellState.loadPresets()
-    var activePresetID: String = "preset_1"
+    var activePresetID: String = UserDefaults.standard.string(forKey: "end4mac.activePresetID") ?? "preset_1" {
+        didSet { UserDefaults.standard.set(activePresetID, forKey: "end4mac.activePresetID") }
+    }
 
     init() {
         // Older builds froze whatever the status line said ("Up • 6h") into
@@ -536,6 +610,108 @@ final class ShellState {
             statusMode = "Uptime"
             UserDefaults.standard.set("Uptime", forKey: "end4mac.statusMode")
         }
+        upgradeAndLockDefaultPresets()
+    }
+
+    private func upgradeAndLockDefaultPresets() {
+        var changed = false
+        let enaAvatar = "/Users/papemalicksene/Downloads/hyprland/avatar/𝆹𝅥 Ena Shinonome pfp ↝ pjsekai ˎˊ˗.png"
+        let hasEna = FileManager.default.fileExists(atPath: enaAvatar)
+
+        if let idx = presets.firstIndex(where: { $0.id == "preset_1" }), presets[idx].widgetPositions == nil {
+            var p1 = presets[idx]
+            p1.barStyle = .hug
+            p1.groupStyle = .no
+            p1.barPosition = .top
+            p1.enabledWidgets = [WidgetKind.userCard, .worldClock, .imageConverter, .clock, .media, .weather, .cpu, .ram, .battery]
+            p1.widgetBackgroundHex = userCardBackgroundHex
+            p1.widgetTextHex = userCardTextHex
+            p1.widgetAccentHex = userCardAccentHex
+            p1.userCardCircleImagePath = userCardCircleImagePath
+            p1.userCardAvatarImagePath = userCardAvatarImagePath
+            p1.weatherThumbnailPath = nil
+            p1.clockCompactStyle = false
+            p1.userCardCompactStyle = false
+            p1.widgetPositions = Self.preset1Positions()
+            p1.isLocked = true
+            presets[idx] = p1
+            changed = true
+        }
+
+        if let idx = presets.firstIndex(where: { $0.id == "preset_2" }), presets[idx].widgetPositions == nil {
+            var p2 = presets[idx]
+            let wp2 = "/Users/papemalicksene/Downloads/hyprland/images/2.jpeg"
+            if p2.wallpaperPath == nil, FileManager.default.fileExists(atPath: wp2) {
+                p2.wallpaperPath = wp2
+            }
+            p2.name = "Preset 2"
+            p2.subtitle = "Islands • Warm"
+            p2.seedHex = "#C99A7E"
+            p2.isDark = true
+            p2.scheme = .tonalSpot
+            p2.barStyle = .islands
+            p2.groupStyle = .no
+            p2.barPosition = .top
+            p2.enabledWidgets = [.userCard, .worldClock, .imageConverter, .clock, .media, .weather, .cpu, .ram, .battery, .calendar]
+            p2.widgetBackgroundHex = "#4B3F37"
+            p2.widgetTextHex = "#EDE0D4"
+            p2.widgetAccentHex = "#E6D3C3"
+            if hasEna {
+                p2.userCardAvatarImagePath = enaAvatar
+                p2.userCardCircleImagePath = enaAvatar
+                p2.weatherThumbnailPath = enaAvatar
+            }
+            p2.clockCompactStyle = true
+            p2.userCardCompactStyle = true
+            p2.widgetPositions = Self.preset2Positions()
+            presets[idx] = p2
+            changed = true
+        }
+
+        if changed {
+            persistPresets()
+        }
+    }
+
+    static func preset1Positions() -> [String: [Double]] {
+        // Capture whatever positions Preset 1 currently has saved, falling back
+        // to the 1080p reference coordinates.
+        let defaults: [(String, Double, Double)] = [
+            ("userCard", 24, 48), ("worldClock", 24, 432), ("imageConverter", 24, 696),
+            ("clock", 1476, 372), ("media", 1476, 684), ("weather", 1476, 816),
+            ("cpu", 1476, 948), ("ram", 1620, 948), ("battery", 1764, 948),
+            ("calendar", 1186, 804)
+        ]
+        var result: [String: [Double]] = [:]
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let scale = max(0.55, min(1.0, (screen?.frame.height ?? 1080.0) / 1080.0))
+        let minX = Double(screen?.frame.minX ?? 0)
+        for (id, defX, defTop) in defaults {
+            if let saved = UserDefaults.standard.dictionary(forKey: "end4mac.widget.\(id)"),
+               let x = saved["x"] as? Double, let top = saved["top"] as? Double {
+                result[id] = [(x - minX) / Double(scale), top / Double(scale)]
+            } else {
+                result[id] = [defX, defTop]
+            }
+        }
+        return result
+    }
+
+    static func preset2Positions() -> [String: [Double]] {
+        // Exact frame_009.jpg 1080p layout: Weather + Clock top-center,
+        // User Card, World Clock, Media + Resources, Calendar, Image Converter along the bottom.
+        return [
+            "weather": [750, 56],
+            "clock": [750, 184],
+            "userCard": [166, 804],
+            "worldClock": [458, 804],
+            "media": [750, 804],
+            "cpu": [750, 930],
+            "ram": [894, 930],
+            "battery": [1038, 930],
+            "calendar": [1186, 804],
+            "imageConverter": [1478, 804]
+        ]
     }
 
     private static var presetsFileURL: URL {
@@ -725,24 +901,123 @@ final class ShellState {
         }
     }
 
+    func setWallpaper(url: URL, updateSeed: Bool = true, animate: Bool = true) {
+        let oldPath = effectiveWallpaperPath
+        let newPath = url.path
+        customWallpaperPath = newPath
+        recordRecentWallpaper(newPath)
+        if animate {
+            WallpaperRevealController.shared.reveal(newPath: newPath, oldPath: oldPath)
+        }
+        if let screen = NSScreen.main ?? NSScreen.screens.first {
+            try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
+        }
+        if updateSeed, let img = NSImage(contentsOf: url), let hex = MaterialTheme.extractDominantHex(from: img) {
+            seedColorHex = hex
+        }
+        autoSeedWallpaperPath = newPath
+        if automaticTheme { applyAutomaticTheme(force: false) }
+    }
+
     func applyPreset(_ preset: ShellPreset) {
         automaticTheme = false
         autoSeedWallpaperPath = nil
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+        let oldWallpaper = effectiveWallpaperPath
+
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) {
             activePresetID = preset.id
             seedColorHex = preset.seedHex
             isDark = preset.isDark
             scheme = preset.scheme
             barStyle = preset.barStyle
-            if let wp = preset.wallpaperPath {
+            if let gs = preset.groupStyle { groupStyle = gs }
+            if let bp = preset.barPosition { barPosition = bp }
+            if let widgets = preset.enabledWidgets {
+                enabledWidgets = Set(widgets)
+            }
+            if let bg = preset.widgetBackgroundHex { userCardBackgroundHex = bg }
+            if let txt = preset.widgetTextHex { userCardTextHex = txt }
+            if let acc = preset.widgetAccentHex { userCardAccentHex = acc }
+
+            if preset.id == "preset_1" || preset.userCardCircleImagePath != nil {
+                userCardCircleImagePath = preset.userCardCircleImagePath
+            }
+            if preset.id == "preset_1" || preset.userCardAvatarImagePath != nil {
+                userCardAvatarImagePath = preset.userCardAvatarImagePath
+            }
+            weatherThumbnailPath = preset.weatherThumbnailPath
+            clockCompactStyle = preset.clockCompactStyle ?? false
+            userCardCompactStyle = preset.userCardCompactStyle ?? false
+            persistUserCard()
+
+            if let positions = preset.widgetPositions,
+               let screen = NSScreen.main ?? NSScreen.screens.first {
+                let scale = max(0.55, min(1.0, screen.frame.height / 1080.0))
+                for (id, coords) in positions where coords.count == 2 {
+                    let x = Double(screen.frame.minX) + coords[0] * Double(scale)
+                    let top = coords[1] * Double(scale)
+                    UserDefaults.standard.set(["x": x, "top": top], forKey: "end4mac.widget.\(id)")
+                }
+            }
+
+            if let wp = preset.wallpaperPath, FileManager.default.fileExists(atPath: wp) {
                 customWallpaperPath = wp
+                recordRecentWallpaper(wp)
+                WallpaperRevealController.shared.reveal(newPath: wp, oldPath: oldWallpaper)
                 let url = URL(fileURLWithPath: wp)
                 if let screen = NSScreen.main ?? NSScreen.screens.first {
                     try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
                 }
             }
         }
+        NotificationCenter.default.post(name: .animateWidgetPositions, object: nil)
         showToast(title: "Applied preset", subtitle: preset.name, icon: "checkmark.circle")
+    }
+
+    func updatePresetWithCurrentLook(_ preset: ShellPreset) {
+        guard let idx = presets.firstIndex(where: { $0.id == preset.id }) else { return }
+        var updated = snapshotCurrentPreset(id: preset.id, name: preset.name, subtitle: preset.subtitle)
+        updated.isLocked = preset.isLocked
+        presets[idx] = updated
+        persistPresets()
+        showToast(title: "Updated preset", subtitle: preset.name, icon: "checkmark.circle")
+    }
+
+    private func snapshotCurrentPreset(id: String, name: String, subtitle: String) -> ShellPreset {
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let scale = max(0.55, min(1.0, (screen?.frame.height ?? 1080.0) / 1080.0))
+        let minX = Double(screen?.frame.minX ?? 0)
+        var positions: [String: [Double]] = [:]
+        let ids = ["userCard", "worldClock", "imageConverter", "clock", "media", "weather", "cpu", "ram", "battery", "calendar"]
+        for wid in ids {
+            if let saved = UserDefaults.standard.dictionary(forKey: "end4mac.widget.\(wid)"),
+               let x = saved["x"] as? Double, let top = saved["top"] as? Double {
+                positions[wid] = [(x - minX) / Double(scale), top / Double(scale)]
+            }
+        }
+        return ShellPreset(
+            id: id,
+            name: name,
+            subtitle: subtitle,
+            seedHex: seedColorHex,
+            isDark: isDark,
+            scheme: scheme,
+            barStyle: barStyle,
+            wallpaperPath: customWallpaperPath ?? effectiveWallpaperPath,
+            groupStyle: groupStyle,
+            barPosition: barPosition,
+            enabledWidgets: Array(enabledWidgets),
+            widgetBackgroundHex: userCardBackgroundHex,
+            widgetTextHex: userCardTextHex,
+            widgetAccentHex: userCardAccentHex,
+            userCardCircleImagePath: userCardCircleImagePath,
+            userCardAvatarImagePath: userCardAvatarImagePath,
+            weatherThumbnailPath: weatherThumbnailPath,
+            clockCompactStyle: clockCompactStyle,
+            userCardCompactStyle: userCardCompactStyle,
+            widgetPositions: positions.isEmpty ? nil : positions,
+            isLocked: false
+        )
     }
 
     /// Saves the current look as a preset. The name field accepts
@@ -755,15 +1030,10 @@ final class ShellState {
         let description = parts.count > 1
             ? String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
             : ""
-        let preset = ShellPreset(
+        let preset = snapshotCurrentPreset(
             id: UUID().uuidString,
             name: presetName,
-            subtitle: description.isEmpty ? "Saved preset" : description,
-            seedHex: seedColorHex,
-            isDark: isDark,
-            scheme: scheme,
-            barStyle: barStyle,
-            wallpaperPath: customWallpaperPath ?? effectiveWallpaperPath
+            subtitle: description.isEmpty ? "Saved preset" : description
         )
         presets.insert(preset, at: 0)
         persistPresets()

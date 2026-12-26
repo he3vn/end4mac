@@ -58,6 +58,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Developer hook that starts a focus session for screenshots.
             FocusTimerController.shared.start()
         }
+        if CommandLine.arguments.contains("--test-desktop-menu") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+                DesktopMenuController.shared.show(at: nil)
+            }
+        }
+        if let idx = CommandLine.arguments.firstIndex(of: "--test-preset"),
+           idx + 1 < CommandLine.arguments.count {
+            let presetID = CommandLine.arguments[idx + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                if let p = ShellState.shared.presets.first(where: { $0.id == presetID }) {
+                    ShellState.shared.applyPreset(p)
+                }
+            }
+        }
         if CommandLine.arguments.contains("--show-settings") {
             if let idx = CommandLine.arguments.firstIndex(of: "--settings-tab"),
                idx + 1 < CommandLine.arguments.count,

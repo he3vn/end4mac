@@ -70,28 +70,34 @@ struct TopBarView: View {
     private var rightEdgeInset: CGFloat { trailingInset + sideInset }
 
     var body: some View {
-        GeometryReader { geo in
-            let barWidth = geo.size.width
-            let barHeight = geo.size.height
-            let layout = makeLayout(barWidth: barWidth)
+        Group {
+            if state.barStyle == .islands {
+                islandsPresetBar
+            } else {
+                GeometryReader { geo in
+                    let barWidth = geo.size.width
+                    let barHeight = geo.size.height
+                    let layout = makeLayout(barWidth: barWidth)
 
-            ZStack(alignment: .topLeading) {
-                barBackdrop(layout: layout, barWidth: barWidth, barHeight: barHeight)
-                ForEach(BarItemID.allCases, id: \.self) { id in
-                    if isAvailable(id, widths: measuredWidths), let x = layout.centers[id] {
-                        arrangedItem(id, layout: layout)
-                            .fixedSize()
-                            .position(x: x, y: barHeight / 2)
+                    ZStack(alignment: .topLeading) {
+                        barBackdrop(layout: layout, barWidth: barWidth, barHeight: barHeight)
+                        ForEach(BarItemID.allCases, id: \.self) { id in
+                            if isAvailable(id, widths: measuredWidths), let x = layout.centers[id] {
+                                arrangedItem(id, layout: layout)
+                                    .fixedSize()
+                                    .position(x: x, y: barHeight / 2)
+                            }
+                        }
+                    }
+                    .frame(width: barWidth, height: barHeight, alignment: .topLeading)
+                    .contentShape(Rectangle())
+                    .contextMenu { barMenuItems }
+                    .animation(.spring(response: 0.24, dampingFraction: 0.82), value: state.barItemSlots)
+                    .coordinateSpace(name: "end4mac.bar")
+                    .onPreferenceChange(BarItemWidthKey.self) { widths in
+                        if widths != measuredWidths { measuredWidths = widths }
                     }
                 }
-            }
-            .frame(width: barWidth, height: barHeight, alignment: .topLeading)
-            .contentShape(Rectangle())
-            .contextMenu { barMenuItems }
-            .animation(.spring(response: 0.24, dampingFraction: 0.82), value: state.barItemSlots)
-            .coordinateSpace(name: "end4mac.bar")
-            .onPreferenceChange(BarItemWidthKey.self) { widths in
-                if widths != measuredWidths { measuredWidths = widths }
             }
         }
         .frame(maxWidth: .infinity, minHeight: 44, maxHeight: 44)
@@ -109,6 +115,238 @@ struct TopBarView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)) { _ in
             spaces.refresh()
+        }
+    }
+
+    // MARK: - Preset 2 Islands Bar (frame_009.jpg 1:1)
+
+    private var islandsPresetBar: some View {
+        let islandFill = state.widgetBackgroundColor.opacity(0.84)
+        let innerPillFill = state.widgetAccentColor.opacity(0.24)
+        let displayName = state.userCardName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? monitor.username
+            : state.userCardName
+
+        return HStack(spacing: 10) {
+            // Left Island: [ <> ] + quick tools + Avatar/User pill
+            HStack(spacing: 6) {
+                Button {
+                    DesktopMenuController.shared.toggle(at: NSEvent.mouseLocation)
+                } label: {
+                    Image(systemName: "chevron.left.forwardslash.chevron.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(state.widgetAccentInk)
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(state.widgetAccentColor.opacity(0.92)))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Desktop Menu (Wallpapers & Widgets)")
+
+                islandToolButton("magnifyingglass", help: "Mission Control") { quick.openMissionControl() }
+                islandToolButton("music.note", help: "Media") { openPopup(.media) }
+                islandToolButton("pencil", help: "Settings") {
+                    BarPopupController.shared.dismiss(animated: false)
+                    state.showSettingsWindow = true
+                }
+                islandToolButton("photo", help: "Wallpapers & Presets") {
+                    DesktopMenuController.shared.toggle(at: NSEvent.mouseLocation)
+                }
+
+                Button {
+                    BarPopupController.shared.dismiss(animated: false)
+                    state.selectedSettingsTab = .profile
+                    state.showSettingsWindow = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Group {
+                            if let img = state.userCardAvatarImage {
+                                Image(nsImage: img).resizable().interpolation(.high).scaledToFill()
+                            } else {
+                                Image(systemName: "person.fill").font(.system(size: 10))
+                            }
+                        }
+                        .frame(width: 24, height: 24)
+                        .clipShape(Circle())
+
+                        VStack(alignment: .leading, spacing: -1) {
+                            Text(displayName)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(barInk)
+                                .lineLimit(1)
+                            Text(monitor.macOSVersion)
+                                .font(.system(size: 8.5, weight: .regular))
+                                .foregroundStyle(barMuted)
+                                .lineLimit(1)
+                        }
+                    }
+                    .padding(.leading, 3)
+                    .padding(.trailing, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Color.white.opacity(0.08)))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Open Avatar & Profile Settings")
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 36)
+            .background(Capsule().fill(islandFill))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7))
+
+            Spacer(minLength: 8)
+
+            // Center Island: dotted leader + app dock strip + dotted leader / equalizer
+            HStack(spacing: 8) {
+                DottedLeader()
+                    .frame(width: 58, height: 10)
+                    .opacity(0.85)
+
+                islandsAppStrip
+
+                if monitor.hasMedia && monitor.isMediaPlaying {
+                    LeaderEqualizer(width: 58, height: 12)
+                } else {
+                    DottedLeader()
+                        .frame(width: 58, height: 10)
+                        .opacity(0.85)
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background(Capsule().fill(islandFill))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7))
+
+            Spacer(minLength: 8)
+
+            // Right Island: quick tools + system capsule + CPU/RAM badge + power
+            HStack(spacing: 6) {
+                islandToolButton("viewfinder", help: "Screenshot selection") {
+                    let task = Process()
+                    task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                    task.arguments = ["-i", "-c"]
+                    try? task.run()
+                }
+                islandToolButton("eyedropper", help: "Wallpaper & Colors") {
+                    BarPopupController.shared.dismiss(animated: false)
+                    state.selectedSettingsTab = .quick
+                    state.showSettingsWindow = true
+                }
+                Text(inputLanguage)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(barInk)
+                    .padding(.horizontal, 4)
+                islandToolButton(state.isDark ? "moon.fill" : "sun.max.fill", help: "Toggle Light / Dark") {
+                    state.automaticTheme = false
+                    withAnimation(.spring(response: 0.28)) { state.isDark.toggle() }
+                }
+
+                HStack(spacing: 8) {
+                    volumeItem
+                    micItem
+                    wifiItem
+                    bluetoothItem
+                    notificationsItem
+                    if monitor.hasBattery {
+                        batteryItem
+                    }
+                }
+                .padding(.horizontal, 9)
+                .frame(height: 28)
+                .background(Capsule().fill(innerPillFill))
+
+                Button {
+                    openPopup(.weather)
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "cpu")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text("\(monitor.cpuPercent)%")
+                            .font(.system(size: 11, weight: .semibold))
+                            .monospacedDigit()
+                    }
+                    .foregroundStyle(barInk)
+                    .padding(.horizontal, 8)
+                    .frame(height: 28)
+                    .background(Capsule().fill(Color.white.opacity(0.10)))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("CPU \(monitor.cpuPercent)% • RAM \(monitor.ramPercent)%")
+
+                Button {
+                    let task = Process()
+                    task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                    task.arguments = ["-e", "tell application \"System Events\" to keystroke \"q\" using {control down, command down}"]
+                    try? task.run()
+                } label: {
+                    Image(systemName: "power")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(barInk)
+                        .frame(width: 28, height: 28)
+                        .background(Circle().fill(Color.white.opacity(0.10)))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Lock Screen")
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 36)
+            .background(Capsule().fill(islandFill))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7))
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: 44)
+        .coordinateSpace(name: "end4mac.bar")
+        .contentShape(Rectangle())
+        .contextMenu { barMenuItems }
+    }
+
+    private func islandToolButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(barMuted)
+                .frame(width: 22, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    @ViewBuilder
+    private var islandsAppStrip: some View {
+        let appShortcuts = state.barShortcuts.filter { $0.kind == .app }
+        if !appShortcuts.isEmpty {
+            HStack(spacing: 7) {
+                ForEach(state.barShortcuts) { shortcut in
+                    shortcutItem(shortcut)
+                }
+            }
+        } else {
+            HStack(spacing: 7) {
+                ForEach(monitor.dockApps.prefix(9)) { app in
+                    Button {
+                        monitor.activateOrLaunch(bundleIdentifier: app.bundleIdentifier)
+                    } label: {
+                        ZStack(alignment: .bottom) {
+                            Image(nsImage: app.icon)
+                                .resizable()
+                                .interpolation(.high)
+                                .frame(width: 20, height: 20)
+                                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                            Circle()
+                                .fill(Color.white.opacity(app.isActive ? 0.95 : (app.isRunning ? 0.55 : 0)))
+                                .frame(width: 3, height: 3)
+                                .offset(y: 4)
+                        }
+                        .frame(width: 22, height: 26)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(app.name)
+                }
+            }
         }
     }
 
@@ -628,6 +866,10 @@ struct TopBarView: View {
     /// Settings → Bar reach everything it used to).
     @ViewBuilder
     private var barMenuItems: some View {
+        Button("Desktop Menu…") {
+            DesktopMenuController.shared.show(at: NSEvent.mouseLocation)
+        }
+        Divider()
         Button(state.isArrangingBar ? "Finish Arranging Bar" : "Arrange Bar Items…") {
             withAnimation(.easeInOut(duration: 0.15)) {
                 state.isArrangingBar.toggle()

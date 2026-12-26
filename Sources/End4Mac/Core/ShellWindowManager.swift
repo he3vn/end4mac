@@ -180,7 +180,8 @@ final class ShellWindowManager {
         mainScreen = screen
 
         for id in DesktopWidgetID.allCases {
-            let size = CGSize(width: round(id.designSize.width * scale), height: round(id.designSize.height * scale))
+            let designSize = currentDesignSize(for: id)
+            let size = CGSize(width: round(designSize.width * scale), height: round(designSize.height * scale))
             let origin = initialOrigin(for: id, size: size, screen: screen, scale: scale)
             let panel = makePanel(frame: NSRect(origin: origin, size: size), level: widgetLevel)
             // Widgets belong to the desktop too — hidden while an app is full screen.
@@ -219,17 +220,67 @@ final class ShellWindowManager {
         CGPoint(x: topLeft.x, y: screen.frame.maxY - topLeft.y - size.height)
     }
 
-    private func applyWidgetState() {
+    private func currentDesignSize(for id: DesktopWidgetID) -> CGSize {
+        if id == .userCard, ShellState.shared.userCardCompactStyle {
+            return CGSize(width: 276, height: 244)
+        }
+        return id.designSize
+    }
+
+    private func applyWidgetState(animated: Bool = false) {
         let state = ShellState.shared
         for id in DesktopWidgetID.allCases {
             guard let panel = widgetPanels[id] else { continue }
-            if state.enabledWidgets.contains(id.widgetKind) {
+            let enabled = state.enabledWidgets.contains(id.widgetKind)
+            if enabled {
                 panel.isMovableByWindowBackground = false
-                panel.orderFrontRegardless()
+                if animated && !panel.isVisible {
+                    panel.alphaValue = 0
+                    panel.orderFrontRegardless()
+                    NSAnimationContext.runAnimationGroup { ctx in
+                        ctx.duration = 0.42
+                        ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+                        panel.animator().alphaValue = 1
+                    }
+                } else {
+                    panel.alphaValue = 1
+                    panel.orderFrontRegardless()
+                }
             } else {
-                panel.orderOut(nil)
+                if animated && panel.isVisible {
+                    NSAnimationContext.runAnimationGroup({ ctx in
+                        ctx.duration = 0.24
+                        panel.animator().alphaValue = 0
+                    }, completionHandler: {
+                        Task { @MainActor in panel.orderOut(nil); panel.alphaValue = 1 }
+                    })
+                } else {
+                    panel.orderOut(nil)
+                }
             }
         }
+    }
+
+    private func animateWidgetsToSavedPositions() {
+        guard let screen = mainScreen ?? NSScreen.main ?? NSScreen.screens.first else { return }
+        isPositioningPanels = true
+        applyWidgetState(animated: true)
+
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.55
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+            for id in DesktopWidgetID.allCases {
+                guard let panel = widgetPanels[id] else { continue }
+                let designSize = currentDesignSize(for: id)
+                let size = CGSize(width: round(designSize.width * currentScale), height: round(designSize.height * currentScale))
+                let origin = initialOrigin(for: id, size: size, screen: screen, scale: currentScale)
+                panel.animator().setFrame(NSRect(origin: origin, size: size), display: true)
+            }
+        }, completionHandler: {
+            Task { @MainActor in
+                self.isPositioningPanels = false
+            }
+        })
     }
 
     /// Watches the enabled widget set and Free/Lock mode, updating the panels.
@@ -282,6 +333,9 @@ final class ShellWindowManager {
     private func observeLayoutRequests() {
         NotificationCenter.default.addObserver(forName: .resetWidgetPositions, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.resetWidgetPositions() }
+        }
+        NotificationCenter.default.addObserver(forName: .animateWidgetPositions, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.animateWidgetsToSavedPositions() }
         }
     }
 

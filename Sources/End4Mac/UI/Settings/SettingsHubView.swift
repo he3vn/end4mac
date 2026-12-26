@@ -62,6 +62,8 @@ struct SettingsHubView: View {
                             hyprlandTab(theme: theme)
                         case .about:
                             aboutTab(theme: theme)
+                        case .profile:
+                            profileTab(theme: theme)
                         }
                     }
                     .padding(.horizontal, 24)
@@ -100,35 +102,51 @@ struct SettingsHubView: View {
 
     private func sidebar(theme: MaterialTheme) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                ZStack {
-                    Circle().fill(theme.surfaceContainerHigh)
-                    if let image = state.userCardAvatarImage {
-                        Image(nsImage: image)
-                            .resizable()
-                            .interpolation(.high)
-                            .scaledToFill()
-                    } else {
-                        Image(systemName: "person.fill")
-                            .foregroundStyle(theme.primary)
+            Button {
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                    state.selectedSettingsTab = .profile
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle().fill(theme.surfaceContainerHigh)
+                        if let image = state.userCardAvatarImage {
+                            Image(nsImage: image)
+                                .resizable()
+                                .interpolation(.high)
+                                .scaledToFill()
+                        } else {
+                            Image(systemName: "person.fill")
+                                .foregroundStyle(theme.primary)
+                        }
                     }
+                    .frame(width: 40, height: 40)
+                    .clipShape(Circle())
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(displayName)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(theme.onSurface)
+                            .lineLimit(1)
+                        Text(monitor.macOSVersion)
+                            .font(.system(size: 11))
+                            .foregroundStyle(theme.onSurfaceVariant)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(theme.onSurfaceVariant.opacity(0.6))
                 }
-                .frame(width: 40, height: 40)
-                .clipShape(Circle())
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(displayName)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(theme.onSurface)
-                        .lineLimit(1)
-                    Text(monitor.macOSVersion)
-                        .font(.system(size: 11))
-                        .foregroundStyle(theme.onSurfaceVariant)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(state.selectedSettingsTab == .profile ? theme.secondaryContainer.opacity(0.75) : Color.clear)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 18)
+            .buttonStyle(.plain)
+            .padding(.horizontal, 6)
+            .padding(.top, 12)
+            .help("Open Avatar, Identity & Presets")
 
             Button {
                 let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -154,7 +172,7 @@ struct SettingsHubView: View {
             .help("Open ~/Library/Application Support/End4Mac")
 
             VStack(spacing: 4) {
-                ForEach(SettingsTab.allCases) { tab in
+                ForEach(SettingsTab.sidebarTabs) { tab in
                     let selected = state.selectedSettingsTab == tab
                     Button {
                         withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
@@ -198,6 +216,237 @@ struct SettingsHubView: View {
     private func generalTab(theme: MaterialTheme) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             barAndScreenSection(theme: theme)
+        }
+    }
+
+    // MARK: - Profile / Avatar tab (pasted-image-2/3/4)
+
+    private func profileTab(theme: MaterialTheme) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            avatarFolderSection(theme: theme)
+            profileIdentitySection(theme: theme)
+            presetsSection(theme: theme)
+        }
+    }
+
+    private func avatarImagesInFolder() -> [String] {
+        let dir = state.avatarFolderPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !dir.isEmpty,
+              let entries = try? FileManager.default.contentsOfDirectory(atPath: dir) else {
+            return []
+        }
+        let exts = Set(["png", "jpg", "jpeg", "webp"])
+        return entries.sorted().compactMap { name in
+            let ext = (name as NSString).pathExtension.lowercased()
+            guard exts.contains(ext) else { return nil }
+            return (dir as NSString).appendingPathComponent(name)
+        }
+    }
+
+    private func avatarFolderSection(theme: MaterialTheme) -> some View {
+        let avatars = avatarImagesInFolder()
+        return VStack(alignment: .leading, spacing: 14) {
+            sectionHeader("Avatar", icon: "person.fill", theme: theme)
+
+            HStack(spacing: 10) {
+                Image(systemName: "folder")
+                    .font(.system(size: 13))
+                    .foregroundStyle(theme.onSurfaceVariant)
+                    .frame(width: 22)
+                Text("Avatar path")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(theme.onSurface)
+
+                TextField("Folder containing avatar images", text: $state.avatarFolderPath)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(theme.onSurfaceVariant)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(theme.surfaceContainerHigh)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                Button {
+                    pickAvatarFolder()
+                } label: {
+                    Image(systemName: "folder.badge.gearshape")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 30, height: 30)
+                        .background(theme.surfaceContainerHigh)
+                        .foregroundStyle(theme.onSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help("Choose avatar folder")
+
+                Button {
+                    let url = URL(fileURLWithPath: state.avatarFolderPath)
+                    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(url)
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .bold))
+                        .frame(width: 30, height: 30)
+                        .background(theme.surfaceContainerHigh)
+                        .foregroundStyle(theme.onSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .help("Open avatar folder in Finder")
+            }
+
+            if avatars.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "photo")
+                        .font(.system(size: 26))
+                        .foregroundStyle(theme.onSurfaceVariant)
+                    Text("Pick a folder above to see avatars here")
+                        .font(.system(size: 11))
+                        .foregroundStyle(theme.onSurfaceVariant)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(64), spacing: 10), count: 8), alignment: .leading, spacing: 10) {
+                    ForEach(avatars, id: \.self) { path in
+                        let selected = state.userCardAvatarImagePath == path
+                        Button {
+                            state.userCardAvatarImagePath = path
+                            state.persistUserCard()
+                            state.showToast(title: "Avatar updated", subtitle: URL(fileURLWithPath: path).lastPathComponent, icon: "person.crop.circle")
+                        } label: {
+                            ZStack(alignment: .bottomTrailing) {
+                                if let img = NSImage(contentsOfFile: path) {
+                                    Image(nsImage: img)
+                                        .resizable()
+                                        .interpolation(.medium)
+                                        .scaledToFill()
+                                        .frame(width: 64, height: 64)
+                                        .clipShape(Circle())
+                                } else {
+                                    Circle()
+                                        .fill(theme.surfaceContainerHigh)
+                                        .frame(width: 64, height: 64)
+                                }
+                                if selected {
+                                    Circle()
+                                        .fill(theme.primary)
+                                        .frame(width: 20, height: 20)
+                                        .overlay(
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 10, weight: .bold))
+                                                .foregroundStyle(theme.onPrimary)
+                                        )
+                                        .offset(x: -2, y: -2)
+                                }
+                            }
+                            .frame(width: 64, height: 64)
+                            .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.top, 4)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(theme: theme, cornerRadius: 18)
+    }
+
+    private func profileIdentitySection(theme: MaterialTheme) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Identity")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(theme.onSurfaceVariant)
+
+            HStack(spacing: 10) {
+                Image(systemName: "person.text.rectangle")
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.onSurfaceVariant)
+                    .frame(width: 22)
+                Text("Display name")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(theme.onSurface)
+                Spacer()
+                TextField(monitor.username, text: $state.userCardName)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .frame(width: 220)
+                    .background(theme.surfaceContainerHigh)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .foregroundStyle(theme.onSurface)
+            }
+
+            Divider().opacity(0.12)
+
+            HStack(spacing: 10) {
+                Image(systemName: "server.rack")
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.onSurfaceVariant)
+                    .frame(width: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Hostname")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(theme.onSurface)
+                    Text("Requires authentication to change")
+                        .font(.system(size: 10))
+                        .foregroundStyle(theme.onSurfaceVariant)
+                }
+                Spacer()
+                Button {
+                    changeHostname()
+                } label: {
+                    Text(monitor.hostname)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(theme.onSurface)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 7)
+                        .background(theme.surfaceContainerHigh)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+
+            Divider().opacity(0.12)
+
+            HStack(spacing: 10) {
+                Image(systemName: "text.alignleft")
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.onSurfaceVariant)
+                    .frame(width: 22)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Description text")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(theme.onSurface)
+                }
+                Spacer()
+                HStack(spacing: 6) {
+                    pillChoice(title: "Distro", icon: "shippingbox", selected: state.statusMode == "Distro", theme: theme) {
+                        state.statusMode = "Distro"
+                    }
+                    pillChoice(title: "Uptime", icon: "clock", selected: state.statusMode == "Uptime", theme: theme) {
+                        state.statusMode = "Uptime"
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(theme: theme, cornerRadius: 18)
+        .onChange(of: state.userCardName) { _, _ in state.persistUserCard() }
+    }
+
+    private func pickAvatarFolder() {
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url {
+            state.avatarFolderPath = url.path
         }
     }
 
@@ -1751,6 +2000,7 @@ struct SettingsHubView: View {
                 Spacer(minLength: 4)
                 Menu {
                     Button("Set Wallpaper…") { pickWallpaperForPreset(preset) }
+                    Button("Update with Current Look") { state.updatePresetWithCurrentLook(preset) }
                     Button("Apply") { state.applyPreset(preset) }
                     Divider()
                     Button("Remove", role: .destructive) { state.removePreset(preset) }
@@ -1861,15 +2111,7 @@ struct SettingsHubView: View {
         panel.allowedContentTypes = [.image]
         panel.allowsMultipleSelection = false
         if panel.runModal() == .OK, let url = panel.url {
-            state.customWallpaperPath = url.path
-            try? NSWorkspace.shared.setDesktopImageURL(url, for: NSScreen.main ?? NSScreen.screens[0], options: [:])
-            if let img = NSImage(contentsOf: url), let hex = MaterialTheme.extractDominantHex(from: img) {
-                state.seedColorHex = hex
-            }
-            // Remember which wallpaper the accent came from so Automatic
-            // doesn't immediately re-extract (and re-tint) the same image.
-            state.autoSeedWallpaperPath = url.path
-            if state.automaticTheme { state.applyAutomaticTheme(force: false) }
+            state.setWallpaper(url: url, updateSeed: true, animate: true)
             state.showToast(title: "Wallpaper updated", subtitle: url.lastPathComponent, icon: "photo")
         }
     }

@@ -121,8 +121,11 @@ struct TopBarView: View {
     // MARK: - Preset 2 Islands Bar (frame_009.jpg 1:1)
 
     private var islandsPresetBar: some View {
-        let islandFill = state.widgetBackgroundColor.opacity(0.84)
-        let innerPillFill = state.widgetAccentColor.opacity(0.24)
+        let islandFill = Color(red: 0.24, green: 0.20, blue: 0.17).opacity(0.92)
+        let innerDarkPill = state.widgetBackgroundColor.opacity(0.92)
+        let innerCreamPill = state.widgetAccentColor
+        let creamIconInk = Color(red: 0.31, green: 0.22, blue: 0.15)
+        let softCreamInk = state.widgetTextColor
         let displayName = state.userCardName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? monitor.username
             : state.userCardName
@@ -135,21 +138,21 @@ struct TopBarView: View {
                 } label: {
                     Image(systemName: "chevron.left.forwardslash.chevron.right")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(state.widgetAccentInk)
+                        .foregroundStyle(creamIconInk)
                         .frame(width: 26, height: 26)
-                        .background(Circle().fill(state.widgetAccentColor.opacity(0.92)))
+                        .background(Circle().fill(innerCreamPill))
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help("Desktop Menu (Wallpapers & Widgets)")
 
-                islandToolButton("magnifyingglass", help: "Mission Control") { quick.openMissionControl() }
-                islandToolButton("music.note", help: "Media") { openPopup(.media) }
-                islandToolButton("pencil", help: "Settings") {
+                islandToolButton("magnifyingglass", tint: softCreamInk.opacity(0.85), help: "Mission Control") { quick.openMissionControl() }
+                islandToolButton("music.note", tint: softCreamInk.opacity(0.85), help: "Media") { openPopup(.media) }
+                islandToolButton("pencil", tint: softCreamInk.opacity(0.85), help: "Settings") {
                     BarPopupController.shared.dismiss(animated: false)
                     state.showSettingsWindow = true
                 }
-                islandToolButton("photo", help: "Wallpapers & Presets") {
+                islandToolButton("photo", tint: softCreamInk.opacity(0.85), help: "Wallpapers & Presets") {
                     DesktopMenuController.shared.toggle(at: NSEvent.mouseLocation)
                 }
 
@@ -172,75 +175,86 @@ struct TopBarView: View {
                         VStack(alignment: .leading, spacing: -1) {
                             Text(displayName)
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(barInk)
+                                .foregroundStyle(softCreamInk)
                                 .lineLimit(1)
                             Text(monitor.macOSVersion)
                                 .font(.system(size: 8.5, weight: .regular))
-                                .foregroundStyle(barMuted)
+                                .foregroundStyle(softCreamInk.opacity(0.68))
                                 .lineLimit(1)
                         }
                     }
                     .padding(.leading, 3)
-                    .padding(.trailing, 8)
+                    .padding(.trailing, 9)
                     .padding(.vertical, 3)
-                    .background(Capsule().fill(Color.white.opacity(0.08)))
+                    .background(Capsule().fill(innerDarkPill))
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .help("Open Avatar & Profile Settings")
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 5)
             .frame(height: 36)
             .background(Capsule().fill(islandFill))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7))
+            .overlay(Capsule().strokeBorder(Color(red: 0.14, green: 0.11, blue: 0.09).opacity(0.85), lineWidth: 1.2))
 
             Spacer(minLength: 8)
 
             // Center Island: dotted leader + app dock strip + dotted leader / equalizer
             HStack(spacing: 8) {
-                DottedLeader()
-                    .frame(width: 82, height: 10)
-                    .opacity(0.85)
-
-                islandsAppStrip
-
-                if monitor.hasMedia && monitor.isMediaPlaying {
-                    LeaderEqualizer(width: 82, height: 12)
-                } else {
+                HStack {
                     DottedLeader()
                         .frame(width: 82, height: 10)
                         .opacity(0.85)
                 }
+                .padding(.horizontal, 8)
+                .frame(height: 26)
+                .background(Capsule().fill(innerDarkPill))
+
+                islandsAppStrip
+
+                HStack {
+                    if monitor.hasMedia && monitor.isMediaPlaying {
+                        LeaderEqualizer(width: 82, height: 12)
+                    } else {
+                        DottedLeader()
+                            .frame(width: 82, height: 10)
+                            .opacity(0.85)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 26)
+                .background(Capsule().fill(innerDarkPill))
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 6)
             .frame(height: 36)
             .background(Capsule().fill(islandFill))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7))
+            .overlay(Capsule().strokeBorder(Color(red: 0.14, green: 0.11, blue: 0.09).opacity(0.85), lineWidth: 1.2))
 
             Spacer(minLength: 8)
 
-            // Right Island: quick tools + system capsule + CPU/RAM badge + power
+            // Right Island: quick tools + cream system capsule + CPU badge + power
             HStack(spacing: 6) {
-                islandToolButton("viewfinder", help: "Screenshot selection") {
+                islandToolButton("viewfinder", tint: softCreamInk.opacity(0.85), help: "Screenshot selection") {
                     let task = Process()
                     task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
                     task.arguments = ["-i", "-c"]
                     try? task.run()
                 }
-                islandToolButton("eyedropper", help: "Wallpaper & Colors") {
+                islandToolButton("eyedropper", tint: softCreamInk.opacity(0.85), help: "Wallpaper & Colors") {
                     BarPopupController.shared.dismiss(animated: false)
                     state.selectedSettingsTab = .quick
                     state.showSettingsWindow = true
                 }
                 Text(inputLanguage)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(barInk)
-                    .padding(.horizontal, 4)
-                islandToolButton(state.isDark ? "moon.fill" : "sun.max.fill", help: "Toggle Light / Dark") {
+                    .foregroundStyle(softCreamInk)
+                    .padding(.horizontal, 3)
+                islandToolButton(state.isDark ? "sun.max.fill" : "moon.fill", tint: softCreamInk.opacity(0.85), help: "Toggle Light / Dark") {
                     state.automaticTheme = false
                     withAnimation(.spring(response: 0.28)) { state.isDark.toggle() }
                 }
 
+                // Signature frame_009 warm cream capsule with dark espresso icons
                 HStack(spacing: 8) {
                     volumeItem
                     micItem
@@ -248,12 +262,14 @@ struct TopBarView: View {
                     bluetoothItem
                     notificationsItem
                     if monitor.hasBattery {
-                        batteryItem
+                        BatteryCapsule(percent: monitor.batteryPercent, charging: monitor.isCharging, inverted: true)
                     }
                 }
-                .padding(.horizontal, 9)
-                .frame(height: 28)
-                .background(Capsule().fill(innerPillFill))
+                .foregroundStyle(creamIconInk)
+                .shadow(color: .clear, radius: 0)
+                .padding(.horizontal, 10)
+                .frame(height: 29)
+                .background(Capsule().fill(innerCreamPill))
 
                 Button {
                     openPopup(.weather)
@@ -265,10 +281,10 @@ struct TopBarView: View {
                             .font(.system(size: 11, weight: .semibold))
                             .monospacedDigit()
                     }
-                    .foregroundStyle(barInk)
+                    .foregroundStyle(softCreamInk)
                     .padding(.horizontal, 8)
                     .frame(height: 28)
-                    .background(Capsule().fill(Color.white.opacity(0.10)))
+                    .background(Capsule().fill(innerDarkPill))
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -282,18 +298,18 @@ struct TopBarView: View {
                 } label: {
                     Image(systemName: "power")
                         .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(barInk)
+                        .foregroundStyle(softCreamInk)
                         .frame(width: 28, height: 28)
-                        .background(Circle().fill(Color.white.opacity(0.10)))
+                        .background(Circle().fill(innerDarkPill))
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help("Lock Screen")
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 5)
             .frame(height: 36)
             .background(Capsule().fill(islandFill))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7))
+            .overlay(Capsule().strokeBorder(Color(red: 0.14, green: 0.11, blue: 0.09).opacity(0.85), lineWidth: 1.2))
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, maxHeight: 44)
@@ -302,12 +318,12 @@ struct TopBarView: View {
         .contextMenu { barMenuItems }
     }
 
-    private func islandToolButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+    private func islandToolButton(_ symbol: String, tint: Color? = nil, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(barMuted)
-                .frame(width: 22, height: 24)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(tint ?? barMuted)
+                .frame(width: 24, height: 26)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -318,13 +334,13 @@ struct TopBarView: View {
     private var islandsAppStrip: some View {
         let appShortcuts = state.barShortcuts.filter { $0.kind == .app }
         if !appShortcuts.isEmpty {
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 ForEach(state.barShortcuts) { shortcut in
                     shortcutItem(shortcut)
                 }
             }
         } else {
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 ForEach(monitor.dockApps.prefix(9)) { app in
                     Button {
                         monitor.activateOrLaunch(bundleIdentifier: app.bundleIdentifier)
@@ -333,14 +349,14 @@ struct TopBarView: View {
                             Image(nsImage: app.icon)
                                 .resizable()
                                 .interpolation(.high)
-                                .frame(width: 20, height: 20)
-                                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                .frame(width: 23, height: 23)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                             Circle()
                                 .fill(Color.white.opacity(app.isActive ? 0.95 : (app.isRunning ? 0.55 : 0)))
                                 .frame(width: 3, height: 3)
                                 .offset(y: 4)
                         }
-                        .frame(width: 22, height: 26)
+                        .frame(width: 24, height: 28)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -775,7 +791,7 @@ struct TopBarView: View {
             BluetoothGlyph()
                 .stroke(style: StrokeStyle(lineWidth: 1.55, lineCap: .round, lineJoin: .round))
                 .frame(width: 11, height: 14)
-                .foregroundStyle(quick.bluetoothPower ? barInk : Color.white.opacity(0.42))
+                .opacity(quick.bluetoothPower ? 1.0 : 0.42)
                 .frame(width: 22, height: 22)
                 .contentShape(Rectangle())
         }
@@ -1282,27 +1298,30 @@ private struct DottedLeader: View {
 private struct BatteryCapsule: View {
     let percent: Int
     let charging: Bool
+    var inverted: Bool = false
 
     var body: some View {
         let level = max(0, min(100, percent))
+        let fillTop = inverted ? Color(red: 0.31, green: 0.22, blue: 0.15) : Color.white.opacity(charging ? 0.96 : 0.92)
+        let fillMid = inverted ? Color(red: 0.38, green: 0.28, blue: 0.20) : Color.white.opacity(charging ? 0.86 : 0.80)
+        let fillEnd = inverted ? Color(red: 0.45, green: 0.34, blue: 0.25) : Color.white.opacity(charging ? 0.72 : 0.60)
+        let ink = inverted ? Color(red: 0.95, green: 0.88, blue: 0.82) : Color(red: 0.12, green: 0.14, blue: 0.14).opacity(0.92)
+        let stroke = inverted ? Color(red: 0.22, green: 0.16, blue: 0.11).opacity(0.55) : Color.white.opacity(0.45)
+        let nub = inverted ? Color(red: 0.31, green: 0.22, blue: 0.15).opacity(0.75) : Color.white.opacity(0.62)
         HStack(spacing: 1.6) {
-            // Reference frame: a compact glass battery pill the size of the
-            // status icons, brighter on the left and a little translucent on
-            // the right, with the percentage in large bold dark digits that
-            // nearly fill it.
             Text("\(level)")
                 .font(.system(size: 13.5, weight: .bold, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(Color(red: 0.12, green: 0.14, blue: 0.14).opacity(0.92))
+                .foregroundStyle(ink)
                 .frame(width: 27, height: 17)
                 .background(
                     RoundedRectangle(cornerRadius: 5.5, style: .continuous)
                         .fill(
                             LinearGradient(
                                 stops: [
-                                    .init(color: Color.white.opacity(charging ? 0.96 : 0.92), location: 0.0),
-                                    .init(color: Color.white.opacity(charging ? 0.86 : 0.80), location: 0.55),
-                                    .init(color: Color.white.opacity(charging ? 0.72 : 0.60), location: 1.0)
+                                    .init(color: fillTop, location: 0.0),
+                                    .init(color: fillMid, location: 0.55),
+                                    .init(color: fillEnd, location: 1.0)
                                 ],
                                 startPoint: .leading,
                                 endPoint: .trailing
@@ -1311,10 +1330,10 @@ private struct BatteryCapsule: View {
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.45), lineWidth: 0.5)
+                        .strokeBorder(stroke, lineWidth: 0.5)
                 )
             RoundedRectangle(cornerRadius: 1.0, style: .continuous)
-                .fill(Color.white.opacity(0.62))
+                .fill(nub)
                 .frame(width: 1.8, height: 7.5)
         }
         .frame(height: 17)

@@ -641,6 +641,7 @@ final class ShellState {
         if let idx = presets.firstIndex(where: { $0.id == "preset_2" }) {
             let needsUpgrade = presets[idx].widgetPositions == nil
                 || (presets[idx].widgetPositions?["userCard"]?[1] ?? 0) >= 780
+                || presets[idx].widgetBackgroundHex != "#604F42"
             if needsUpgrade {
                 var p2 = presets[idx]
                 let wp2 = "/Users/papemalicksene/Downloads/hyprland/images/2.jpeg"
@@ -649,16 +650,16 @@ final class ShellState {
                 }
                 p2.name = "Preset 2"
                 p2.subtitle = "Islands • Warm"
-                p2.seedHex = "#C99A7E"
+                p2.seedHex = "#C9A287"
                 p2.isDark = true
                 p2.scheme = .tonalSpot
                 p2.barStyle = .islands
                 p2.groupStyle = .no
                 p2.barPosition = .top
                 p2.enabledWidgets = [.userCard, .worldClock, .imageConverter, .clock, .media, .weather, .cpu, .ram, .battery, .calendar]
-                p2.widgetBackgroundHex = "#4B3F37"
-                p2.widgetTextHex = "#EDE0D4"
-                p2.widgetAccentHex = "#E6D3C3"
+                p2.widgetBackgroundHex = "#604F42"
+                p2.widgetTextHex = "#EBD5C5"
+                p2.widgetAccentHex = "#E6C7B3"
                 if hasEna {
                     p2.userCardAvatarImagePath = enaAvatar
                     p2.userCardCircleImagePath = enaAvatar
@@ -668,6 +669,12 @@ final class ShellState {
                 p2.userCardCompactStyle = true
                 p2.widgetPositions = Self.preset2Positions()
                 presets[idx] = p2
+                if activePresetID == "preset_2" {
+                    userCardBackgroundHex = "#604F42"
+                    userCardTextHex = "#EBD5C5"
+                    userCardAccentHex = "#E6C7B3"
+                    persistUserCard()
+                }
                 changed = true
             }
         }
@@ -702,17 +709,17 @@ final class ShellState {
     }
 
     static func preset2Positions() -> [String: [Double]] {
-        // Exact frame_009.jpg 1080p layout lifted above the macOS Dock:
-        // Weather + Clock top-center, and the 5-column bottom row above Dock.
+        // Exact frame_009.jpg 1080p layout lifted comfortably above the macOS Dock:
+        // Weather + Clock top-center, and the 5-column bottom row higher up.
         let screen = NSScreen.main ?? NSScreen.screens.first
         let scale = max(0.55, min(1.0, (screen?.frame.height ?? 1080.0) / 1080.0))
         let dockHeightPx = Double((screen?.visibleFrame.minY ?? 0) - (screen?.frame.minY ?? 0))
-        let bottomClearance = max(118.0, (dockHeightPx / Double(scale)) + 16.0)
+        let bottomClearance = max(144.0, (dockHeightPx / Double(scale)) + 44.0)
         let rowTop = 1080.0 - bottomClearance - 244.0
         let tileTop = rowTop + 126.0
         return [
-            "weather": [785, 52],
-            "clock": [750, 174],
+            "weather": [762, 52],
+            "clock": [750, 178],
             "userCard": [170, rowTop],
             "worldClock": [460, rowTop],
             "media": [750, rowTop],
@@ -989,7 +996,6 @@ final class ShellState {
             }
         }
         NotificationCenter.default.post(name: .animateWidgetPositions, object: nil)
-        showToast(title: "Applied preset", subtitle: preset.name, icon: "checkmark.circle")
     }
 
     func updatePresetWithCurrentLook(_ preset: ShellPreset) {

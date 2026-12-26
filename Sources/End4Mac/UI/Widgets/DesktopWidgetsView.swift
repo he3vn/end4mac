@@ -114,7 +114,7 @@ enum DesktopWidgetID: String, CaseIterable, Identifiable {
         switch self {
         case .userCard: return CGSize(width: 276, height: 372)
         case .worldClock, .imageConverter, .calendar: return CGSize(width: 276, height: 244)
-        case .clock: return CGSize(width: 420, height: 240)
+        case .clock: return CGSize(width: 420, height: 300)
         case .media: return CGSize(width: 420, height: 114)
         case .weather: return CGSize(width: 420, height: 116)
         case .cpu, .ram, .battery: return CGSize(width: 132, height: 118)
@@ -159,8 +159,11 @@ struct DesktopWidgetPanelView: View {
             if id == .userCard && state.userCardCompactStyle {
                 return CGSize(width: 276, height: 244)
             }
+            if id == .clock && state.clockCompactStyle {
+                return CGSize(width: 420, height: 240)
+            }
             if id == .weather && state.weatherThumbnailPath != nil {
-                return CGSize(width: 350, height: 114)
+                return CGSize(width: 396, height: 116)
             }
             return id.designSize
         }()
@@ -281,8 +284,11 @@ struct ScaledWidgetPanel: View {
             if id == .userCard && state.userCardCompactStyle {
                 return CGSize(width: 276, height: 244)
             }
+            if id == .clock && state.clockCompactStyle {
+                return CGSize(width: 420, height: 240)
+            }
             if id == .weather && state.weatherThumbnailPath != nil {
-                return CGSize(width: 350, height: 114)
+                return CGSize(width: 396, height: 116)
             }
             return id.designSize
         }()
@@ -902,8 +908,8 @@ private struct BigClockWidget: View {
                     .padding(.top, 18)
             }
             .font(.system(size: 76, weight: .black, design: .rounded))
-            .foregroundStyle(Color(red: 0.25, green: 0.21, blue: 0.19).opacity(0.92))
-            .shadow(color: Color.white.opacity(0.35), radius: 2, y: 1)
+            .foregroundStyle(Color(red: 0.35, green: 0.29, blue: 0.24).opacity(0.95))
+            .shadow(color: Color.white.opacity(0.32), radius: 2, y: 1)
             .frame(width: 420, height: 240, alignment: .center)
         } else {
             ZStack(alignment: .top) {
@@ -1045,53 +1051,71 @@ private struct WeatherWidget: View {
 
     var body: some View {
         let thumbPath = ShellState.shared.weatherThumbnailPath
-        let hasThumb = thumbPath.flatMap { NSImage(contentsOfFile: $0) } != nil
-        let cardWidth: CGFloat = hasThumb ? 350 : 420
+        let thumbImg = thumbPath.flatMap { NSImage(contentsOfFile: $0) }
 
-        ZStack(alignment: .topLeading) {
-            if let thumbPath, let thumbImg = NSImage(contentsOfFile: thumbPath) {
+        if let thumbImg {
+            // Preset 2 (frame_009 / Santa Rosa): portrait card peeks out from
+            // behind the left edge of the rounded weather card. Clicking opens
+            // the Desktop Menu / Widgets dropdown right below it.
+            ZStack(alignment: .leading) {
                 Image(nsImage: thumbImg)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFill()
-                    .frame(width: 86, height: 86)
-                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-                    .offset(x: 10, y: 14)
-            }
+                    .frame(width: 112, height: 112)
+                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.8)
+                    )
+                    .offset(x: 0, y: 0)
 
-            if hasThumb {
-                VStack(alignment: .leading, spacing: 1) {
+                ZStack(alignment: .topLeading) {
                     Text(monitor.temperatureText)
                         .font(.system(size: 27, weight: .bold, design: .rounded))
                         .foregroundStyle(ShellState.shared.widgetInkPrimary.opacity(0.95))
-                    Text(monitor.cityDisplay)
-                        .font(.system(size: 11.5, weight: .regular, design: .rounded))
-                        .foregroundStyle(ShellState.shared.widgetInkTertiary)
-                    Text(monitor.hasWeather ? monitor.weatherCondition : "Fetching weather…")
-                        .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(ShellState.shared.widgetInkSecondary)
-                }
-                .lineLimit(1)
-                .offset(x: 108, y: 13)
+                        .offset(x: 20, y: 14)
 
-                ZStack {
-                    Image(systemName: "seal.fill")
-                        .font(.system(size: 38))
-                        .foregroundStyle(ShellState.shared.widgetAccentColor)
-                    Image(systemName: monitor.weatherSymbolName)
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(ShellState.shared.widgetAccentInk)
-                }
-                .frame(width: 38, height: 38)
-                .offset(x: 298, y: 16)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(monitor.cityDisplay)
+                            .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                            .foregroundStyle(ShellState.shared.widgetInkSecondary)
+                        Text(monitor.hasWeather ? monitor.weatherCondition : "Fetching weather…")
+                            .font(.system(size: 13.5, weight: .regular, design: .rounded))
+                            .foregroundStyle(ShellState.shared.widgetInkTertiary)
+                    }
+                    .lineLimit(1)
+                    .offset(x: 20, y: 46)
 
-                HStack(spacing: 10) {
-                    stat("humidity.fill", monitor.hasWeather ? "\(monitor.humidity)%" : "--")
-                    stat("cloud.fill", monitor.hasWeather ? "\(monitor.cloudCover)%" : "--")
-                    stat("wind", monitor.hasWeather ? String(format: "%.1f m/s", monitor.windSpeed) : "--")
+                    ZStack {
+                        Image(systemName: "seal.fill")
+                            .font(.system(size: 46))
+                            .foregroundStyle(ShellState.shared.widgetAccentColor)
+                        Image(systemName: monitor.weatherSymbolName)
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(ShellState.shared.widgetAccentInk)
+                    }
+                    .frame(width: 46, height: 46)
+                    .offset(x: 254, y: 15)
+
+                    HStack(spacing: 12) {
+                        stat("humidity.fill", monitor.hasWeather ? "\(monitor.humidity)%" : "--")
+                        stat("cloud.fill", monitor.hasWeather ? "\(monitor.cloudCover)%" : "--")
+                        stat("wind", monitor.hasWeather ? String(format: "%.2f m/s", monitor.windSpeed) : "--")
+                    }
+                    .offset(x: 20, y: 90)
                 }
-                .offset(x: 108, y: 86)
-            } else {
+                .frame(width: 318, height: 116, alignment: .topLeading)
+                .widgetCard()
+                .offset(x: 78, y: 0)
+            }
+            .frame(width: 396, height: 116, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                DesktopMenuController.shared.toggle(at: NSEvent.mouseLocation)
+            }
+        } else {
+            ZStack(alignment: .topLeading) {
                 Text(monitor.temperatureText)
                     .font(.system(size: 40, weight: .bold, design: .rounded))
                     .foregroundStyle(ShellState.shared.widgetInkPrimary.opacity(0.92))
@@ -1133,9 +1157,9 @@ private struct WeatherWidget: View {
                 }
                 .offset(x: 341, y: 78)
             }
+            .frame(width: 420, height: 116, alignment: .topLeading)
+            .widgetCard()
         }
-        .frame(width: cardWidth, height: 114, alignment: .topLeading)
-        .widgetCard()
     }
 
     private func stat(_ icon: String, _ text: String) -> some View {

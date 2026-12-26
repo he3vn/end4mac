@@ -71,7 +71,9 @@ struct SettingsHubView: View {
         .frame(width: 980, height: 600)
         .background(
             ZStack {
-                VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
+                if theme.transparency {
+                    VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
+                }
                 theme.surface
             }
         )
@@ -384,9 +386,13 @@ struct SettingsHubView: View {
 
     private func wallpaperAndColorsSection(theme: MaterialTheme) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Wallpaper & Colors", systemImage: "paintpalette")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(theme.onSurface)
+            HStack(spacing: 8) {
+                Label("Wallpaper & Colors", systemImage: "paintpalette")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(theme.onSurface)
+                Spacer()
+                paletteSwatches(theme: theme)
+            }
 
             HStack(spacing: 14) {
                 // Wallpaper preview card
@@ -435,22 +441,42 @@ struct SettingsHubView: View {
                 VStack(spacing: 10) {
                     HStack(spacing: 8) {
                         modeButton(title: "Light", icon: "sun.max", active: !state.isDark, theme: theme) {
+                            // Choosing Light/Dark by hand leaves Automatic.
+                            state.automaticTheme = false
                             withAnimation(.spring(response: 0.3)) { state.isDark = false }
                         }
                         modeButton(title: "Dark", icon: "moon.stars", active: state.isDark, theme: theme) {
+                            state.automaticTheme = false
                             withAnimation(.spring(response: 0.3)) { state.isDark = true }
                         }
                     }
+                    .opacity(state.automaticTheme ? 0.55 : 1)
+                    .help(state.automaticTheme
+                          ? "Automatic is on: Light/Dark follows macOS. Pick a mode to take manual control."
+                          : "Light or Dark for Settings, the Dock, widgets and menus.")
 
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                         ForEach(MaterialScheme.allCases) { scheme in
                             let selected = state.scheme == scheme
+                            // Live preview dots: this scheme's primary and
+                            // secondary-container colors from the current seed.
+                            let preview = MaterialTheme(seedHex: state.seedColorHex, isDark: state.isDark, scheme: scheme, transparency: false)
                             Button {
                                 withAnimation(.spring(response: 0.25)) { state.scheme = scheme }
                             } label: {
                                 VStack(spacing: 3) {
-                                    Image(systemName: scheme.icon)
-                                        .font(.system(size: 11))
+                                    HStack(spacing: 3) {
+                                        Image(systemName: scheme.icon)
+                                            .font(.system(size: 11))
+                                        Circle()
+                                            .fill(preview.primary)
+                                            .frame(width: 6, height: 6)
+                                            .overlay(Circle().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5))
+                                        Circle()
+                                            .fill(preview.secondaryContainer)
+                                            .frame(width: 6, height: 6)
+                                            .overlay(Circle().strokeBorder(Color.black.opacity(0.18), lineWidth: 0.5))
+                                    }
                                     Text(scheme.rawValue)
                                         .font(.system(size: 10, weight: .medium))
                                         .lineLimit(1)
@@ -462,6 +488,7 @@ struct SettingsHubView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
                             .buttonStyle(.plain)
+                            .help(scheme.summary)
                         }
                     }
                 }
@@ -474,6 +501,7 @@ struct SettingsHubView: View {
                         .foregroundStyle(theme.onSurface)
                 }
                 .toggleStyle(.switch)
+                .help("Glass blur behind the Settings window, floating Dock, widgets, menus and toasts. Off = solid cards.")
 
                 Toggle(isOn: $state.automaticTheme) {
                     Label("Automatic", systemImage: "wand.and.stars")
@@ -481,10 +509,39 @@ struct SettingsHubView: View {
                         .foregroundStyle(theme.onSurface)
                 }
                 .toggleStyle(.switch)
+                .help("Follows the macOS Light/Dark appearance and takes the accent color from your desktop wallpaper.")
             }
+
+            Text(automaticCaption)
+                .font(.system(size: 10.5))
+                .foregroundStyle(theme.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
         .glassCard(theme: theme, cornerRadius: 18)
+    }
+
+    /// The current seed color and the four colors it produces right now.
+    private func paletteSwatches(theme: MaterialTheme) -> some View {
+        HStack(spacing: 6) {
+            Text(state.seedColorHex)
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(theme.onSurfaceVariant)
+            ForEach(Array([theme.primary, theme.secondary, theme.tertiary, theme.secondaryContainer].enumerated()), id: \.offset) { _, color in
+                Circle()
+                    .fill(color)
+                    .frame(width: 12, height: 12)
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+            }
+        }
+        .help("Accent color taken from the wallpaper, and the primary / secondary / tertiary colors the current scheme builds from it.")
+    }
+
+    private var automaticCaption: String {
+        if state.automaticTheme {
+            return "Automatic is on: following macOS \(state.isDark ? "Dark" : "Light") and using the accent from your wallpaper (\(state.seedColorHex))."
+        }
+        return "Automatic follows macOS Light/Dark and derives the accent from your desktop wallpaper. Transparency toggles the glass blur; off makes cards solid."
     }
 
     private func barAndScreenSection(theme: MaterialTheme) -> some View {
@@ -1417,10 +1474,14 @@ struct SettingsHubView: View {
         panel.allowsMultipleSelection = false
         if panel.runModal() == .OK, let url = panel.url {
             state.customWallpaperPath = url.path
+            try? NSWorkspace.shared.setDesktopImageURL(url, for: NSScreen.main ?? NSScreen.screens[0], options: [:])
             if let img = NSImage(contentsOf: url), let hex = MaterialTheme.extractDominantHex(from: img) {
                 state.seedColorHex = hex
             }
-            try? NSWorkspace.shared.setDesktopImageURL(url, for: NSScreen.main ?? NSScreen.screens[0], options: [:])
+            // Remember which wallpaper the accent came from so Automatic
+            // doesn't immediately re-extract (and re-tint) the same image.
+            state.autoSeedWallpaperPath = url.path
+            if state.automaticTheme { state.applyAutomaticTheme(force: false) }
             state.showToast(title: "Wallpaper updated", subtitle: url.lastPathComponent, icon: "photo")
         }
     }

@@ -135,6 +135,9 @@ final class SystemMonitor {
                 self?.refreshVolume()
                 QuickSystem.shared.refresh()
                 NowPlayingHelper.shared.ensureRunning()
+                // Automatic appearance: follows macOS Light/Dark (and a
+                // changed desktop wallpaper) without any extra timer.
+                ShellState.shared.applyAutomaticTheme()
             }
         }
         // MediaRemote callbacks update live as playback changes.

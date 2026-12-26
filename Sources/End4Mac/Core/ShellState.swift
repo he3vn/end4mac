@@ -27,6 +27,21 @@ enum MaterialScheme: String, CaseIterable, Codable, Identifiable {
         case .tonalSpot: return "smallcircle.filled.circle"
         }
     }
+
+    /// One-line description shown in the scheme's tooltip.
+    var summary: String {
+        switch self {
+        case .auto: return "Adapts to your wallpaper: seed hue on calm neutral surfaces"
+        case .content: return "Keeps the wallpaper's color and tints surfaces strongly"
+        case .expressive: return "Shifts accents to bold, playful colors"
+        case .fidelity: return "Sticks closely to the wallpaper's own color"
+        case .fruitSalad: return "Mixes several vivid accents from the seed"
+        case .monochrome: return "Pure black, white and gray"
+        case .neutral: return "Muted, almost gray accents"
+        case .rainbow: return "Bright complementary accents across the spectrum"
+        case .tonalSpot: return "Balanced Material default: seed hue on calm surfaces"
+        }
+    }
 }
 
 enum BarPosition: String, CaseIterable, Codable, Identifiable {
@@ -199,10 +214,26 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 final class ShellState {
     static let shared = ShellState()
 
-    var isDark: Bool = true
-    var scheme: MaterialScheme = .auto
-    var transparencyEnabled: Bool = true
-    var automaticTheme: Bool = false
+    // Appearance (persisted, so a picked scheme survives relaunch).
+    var isDark: Bool = UserDefaults.standard.object(forKey: "end4mac.isDark") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(isDark, forKey: "end4mac.isDark") }
+    }
+    var scheme: MaterialScheme = MaterialScheme(rawValue: UserDefaults.standard.string(forKey: "end4mac.scheme") ?? "") ?? .auto {
+        didSet { UserDefaults.standard.set(scheme.rawValue, forKey: "end4mac.scheme") }
+    }
+    var transparencyEnabled: Bool = UserDefaults.standard.object(forKey: "end4mac.transparencyEnabled") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(transparencyEnabled, forKey: "end4mac.transparencyEnabled") }
+    }
+    /// When on, Light/Dark follows macOS and the seed accent is taken from the
+    /// real desktop wallpaper (re-read whenever the wallpaper changes).
+    var automaticTheme: Bool = UserDefaults.standard.bool(forKey: "end4mac.automaticTheme") {
+        didSet {
+            UserDefaults.standard.set(automaticTheme, forKey: "end4mac.automaticTheme")
+            if automaticTheme { applyAutomaticTheme(force: true) }
+        }
+    }
+    /// Last wallpaper path the automatic accent was derived from.
+    var autoSeedWallpaperPath: String?
 
     var barPosition: BarPosition = .top
     var barStyle: BarStyle = .hug
@@ -466,7 +497,9 @@ final class ShellState {
         }
         return customWallpaperPath ?? presets.first?.wallpaperPath
     }
-    var seedColorHex: String = "#4B8B82" // Teal anime default matching screenshot 1
+    var seedColorHex: String = UserDefaults.standard.string(forKey: "end4mac.seedColorHex") ?? "#4B8B82" {
+        didSet { UserDefaults.standard.set(seedColorHex, forKey: "end4mac.seedColorHex") }
+    }
 
     var presets: [ShellPreset] = ShellState.loadPresets()
     var activePresetID: String = "preset_1"
@@ -638,7 +671,29 @@ final class ShellState {
         MaterialTheme(seedHex: seedColorHex, isDark: isDark, scheme: scheme, transparency: transparencyEnabled)
     }
 
+    /// Keeps Automatic honest: follows the macOS Light/Dark appearance and
+    /// extracts the accent from the current desktop wallpaper. Cheap to call
+    /// often — it only does work when the appearance or wallpaper changed.
+    func applyAutomaticTheme(force: Bool = false) {
+        guard automaticTheme else { return }
+        let systemDark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        if isDark != systemDark {
+            withAnimation(.easeInOut(duration: 0.25)) { isDark = systemDark }
+        }
+        let currentWallpaper = Self.systemWallpaperPath
+        if force || autoSeedWallpaperPath != currentWallpaper {
+            autoSeedWallpaperPath = currentWallpaper
+            if let path = currentWallpaper,
+               let image = NSImage(contentsOfFile: path),
+               let hex = MaterialTheme.extractDominantHex(from: image) {
+                withAnimation(.easeInOut(duration: 0.25)) { seedColorHex = hex }
+            }
+        }
+    }
+
     func applyPreset(_ preset: ShellPreset) {
+        automaticTheme = false
+        autoSeedWallpaperPath = nil
         withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             activePresetID = preset.id
             seedColorHex = preset.seedHex

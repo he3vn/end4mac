@@ -45,8 +45,13 @@ private struct WidgetCardModifier: ViewModifier {
         content
             .background(
                 ZStack {
-                    VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
-                    ShellState.shared.widgetBackgroundColor.opacity(0.94)
+                    if ShellState.shared.transparencyEnabled {
+                        VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
+                        ShellState.shared.widgetBackgroundColor.opacity(0.94)
+                    } else {
+                        // Transparency off: solid widget cards.
+                        ShellState.shared.widgetBackgroundColor
+                    }
                     tint
                 }
             )

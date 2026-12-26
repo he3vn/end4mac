@@ -15,6 +15,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = SystemMonitor.shared
         ShellWindowManager.shared.start()
+        // If Automatic was left on, sync with the system appearance and the
+        // current wallpaper right away.
+        ShellState.shared.applyAutomaticTheme()
         // Per-app audio mixer for the Sound popup's Apps card (macOS 14.2+).
         AudioMixer.shared.start()
         if CommandLine.arguments.contains("--test-notification") {

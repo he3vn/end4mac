@@ -81,6 +81,12 @@ final class SystemMonitor {
         refreshDockApps()
         observeWorkspace()
         startTimers()
+        // Ask MediaRemote through the perl helper (macOS 15.4+ only answers
+        // Apple-signed processes). Without the helper, startTimers' media timer
+        // keeps polling in-process as before.
+        _ = NowPlayingHelper.shared.start { [weak self] info in
+            self?.applyNowPlaying(info)
+        }
 
         WeatherService.shared.onUpdate = { [weak self] snapshot in
             self?.applyWeather(snapshot)
@@ -126,6 +132,7 @@ final class SystemMonitor {
                 self?.refreshResources()
                 self?.refreshVolume()
                 QuickSystem.shared.refresh()
+                NowPlayingHelper.shared.ensureRunning()
             }
         }
         // MediaRemote callbacks update live as playback changes.
@@ -194,6 +201,9 @@ final class SystemMonitor {
     }
 
     func refreshNowPlaying() {
+        // While the perl helper is active it pushes every change itself; the
+        // fallback timer only runs when the helper isn't available.
+        guard !NowPlayingHelper.shared.isActive else { return }
         guard !isFetchingMedia else { return }
         isFetchingMedia = true
         mediaRequestGeneration += 1
@@ -202,47 +212,53 @@ final class SystemMonitor {
             Task { @MainActor [weak self] in
                 guard let self, generation == self.mediaRequestGeneration else { return }
                 self.isFetchingMedia = false
-                // MediaRemote often has nothing for Safari/WebKit tab audio (for
-                // example YouTube Shorts) even while sound is coming out of it.
-                // In that case fall back to what CoreAudio sees playing, so the
-                // pill shows the app instead of "No media". A paused MediaRemote
-                // track is also overridden when a real media app is outputting.
-                let fallback = self.playingAudioFallback()
-                let resolved: NowPlayingController.NowPlayingInfo? = {
-                    if let info, !info.title.isEmpty {
-                        if !info.isPlaying, let fallback { return fallback }
-                        return info
-                    }
-                    return fallback
-                }()
-                if let info = resolved, !info.title.isEmpty {
-                    self.mediaTitle = info.title
-                    self.mediaArtist = info.artist.isEmpty ? "Unknown artist" : info.artist
-                    self.mediaAlbum = info.album
-                    self.hasMedia = true
-                    self.isMediaPlaying = info.isPlaying
-                    self.mediaApp = info.appName
-                    self.mediaElapsed = info.elapsed
-                    self.mediaDuration = info.duration
-                    self.mediaUpdatedAt = Date()
-                    if self.mediaArtworkData != info.artworkData {
-                        self.mediaArtworkData = info.artworkData
-                        self.mediaArtwork = info.artworkData.flatMap { NSImage(data: $0) }
-                    }
-                } else {
-                    self.mediaTitle = ""
-                    self.mediaArtist = ""
-                    self.mediaAlbum = ""
-                    self.hasMedia = false
-                    self.isMediaPlaying = false
-                    self.mediaApp = ""
-                    self.mediaElapsed = 0
-                    self.mediaDuration = 0
-                    self.mediaUpdatedAt = Date()
-                    self.mediaArtworkData = nil
-                    self.mediaArtwork = nil
-                }
+                self.applyNowPlaying(info)
             }
+        }
+    }
+
+    /// Applies what the helper (or the in-process fallback) reported, with the
+    /// CoreAudio fallback when MediaRemote has nothing to show.
+    private func applyNowPlaying(_ info: NowPlayingController.NowPlayingInfo?) {
+        // MediaRemote sometimes has nothing for Safari/WebKit tab audio even
+        // while sound is coming out of it. In that case fall back to what
+        // CoreAudio sees playing, so the pill shows the app instead of "No
+        // media". A paused MediaRemote track is also overridden when a real
+        // media app is outputting sound (for example another browser tab).
+        let fallback = playingAudioFallback()
+        let resolved: NowPlayingController.NowPlayingInfo? = {
+            if let info, !info.title.isEmpty {
+                if !info.isPlaying, let fallback { return fallback }
+                return info
+            }
+            return fallback
+        }()
+        if let info = resolved, !info.title.isEmpty {
+            mediaTitle = info.title
+            mediaArtist = info.artist.isEmpty ? "Unknown artist" : info.artist
+            mediaAlbum = info.album
+            hasMedia = true
+            isMediaPlaying = info.isPlaying
+            mediaApp = info.appName
+            mediaElapsed = info.elapsed
+            mediaDuration = info.duration
+            mediaUpdatedAt = Date()
+            if mediaArtworkData != info.artworkData {
+                mediaArtworkData = info.artworkData
+                mediaArtwork = info.artworkData.flatMap { NSImage(data: $0) }
+            }
+        } else {
+            mediaTitle = ""
+            mediaArtist = ""
+            mediaAlbum = ""
+            hasMedia = false
+            isMediaPlaying = false
+            mediaApp = ""
+            mediaElapsed = 0
+            mediaDuration = 0
+            mediaUpdatedAt = Date()
+            mediaArtworkData = nil
+            mediaArtwork = nil
         }
     }
 

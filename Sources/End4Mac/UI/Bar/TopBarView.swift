@@ -558,15 +558,24 @@ struct TopBarView: View {
             if !state.isArrangingBar { openPopup(.media) }
         } label: {
             HStack(spacing: 7) {
-                ZStack {
-                    Circle()
-                        .fill(Color.white.opacity(monitor.hasMedia ? 0.24 : 0.16))
+                if monitor.hasMedia && monitor.isMediaPlaying {
+                    // While audio plays the circular badge steps aside for the
+                    // bouncing volume bars, standing on their own (no circle).
+                    PopupEqualizer(playing: true, height: 13, color: Color.white.opacity(0.95))
+                        .fixedSize()
                         .frame(width: 22, height: 22)
-                    Image(systemName: monitor.hasMedia && monitor.isMediaPlaying ? "pause.fill" : "music.note")
-                        .font(.system(size: monitor.hasMedia && monitor.isMediaPlaying ? 8 : 10, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(monitor.hasMedia ? 0.95 : 0.78))
+                } else {
+                    // Not playing: leave the reference frame's icon untouched.
+                    ZStack {
+                        Circle()
+                            .fill(Color.white.opacity(monitor.hasMedia ? 0.24 : 0.16))
+                            .frame(width: 22, height: 22)
+                        Image(systemName: monitor.hasMedia ? "pause.fill" : "music.note")
+                            .font(.system(size: monitor.hasMedia ? 8 : 10, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(monitor.hasMedia ? 0.95 : 0.78))
+                    }
                 }
-                Text(monitor.hasMedia ? monitor.mediaTitle : "No media")
+                Text(mediaPillTitle)
                     .font(.system(size: 13, weight: .medium))
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
@@ -577,6 +586,14 @@ struct TopBarView: View {
         .buttonStyle(.plain)
         .barPopupAnchor(.media)
         .help(monitor.hasMedia ? "\(monitor.mediaTitle) — \(monitor.mediaArtist)" : "No media playing")
+    }
+
+    /// The pill's title, kept short so a long track name never pushes the bar
+    /// around; the full title is in the popup and the tooltip.
+    private var mediaPillTitle: String {
+        let raw = monitor.hasMedia ? monitor.mediaTitle : "No media"
+        guard raw.count > 32 else { return raw }
+        return String(raw.prefix(31)).trimmingCharacters(in: .whitespaces) + "…"
     }
 
     // MARK: - Focus timer (five 5-minute blocks of a 25-minute focus session)

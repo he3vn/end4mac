@@ -80,12 +80,43 @@ enum NowPlayingController {
     private static let commandShuffle: Int = 6
     private static let commandRepeat: Int = 7
 
-    static func playPause() { send(commandTogglePlayPause) }
-    static func nextTrack() { send(commandNext) }
-    static func previousTrack() { send(commandPrevious) }
-    static func toggleShuffle() { send(commandShuffle) }
-    static func toggleRepeat() { send(commandRepeat) }
-    static func seek(to seconds: Double) { _ = setElapsedFunction?(max(0, seconds)) }
+    // Commands go through the perl helper when it's active: MediaRemote only
+    // takes commands from Apple-signed processes on macOS 15.4 and later.
+    @MainActor
+    static func playPause() {
+        if NowPlayingHelper.shared.isActive { NowPlayingHelper.shared.send("togglePlayPause"); return }
+        send(commandTogglePlayPause)
+    }
+
+    @MainActor
+    static func nextTrack() {
+        if NowPlayingHelper.shared.isActive { NowPlayingHelper.shared.send("nextTrack"); return }
+        send(commandNext)
+    }
+
+    @MainActor
+    static func previousTrack() {
+        if NowPlayingHelper.shared.isActive { NowPlayingHelper.shared.send("previousTrack"); return }
+        send(commandPrevious)
+    }
+
+    @MainActor
+    static func toggleShuffle() {
+        if NowPlayingHelper.shared.isActive { return }
+        send(commandShuffle)
+    }
+
+    @MainActor
+    static func toggleRepeat() {
+        if NowPlayingHelper.shared.isActive { return }
+        send(commandRepeat)
+    }
+
+    @MainActor
+    static func seek(to seconds: Double) {
+        if NowPlayingHelper.shared.isActive { NowPlayingHelper.shared.send("seek", seconds: max(0, seconds)); return }
+        _ = setElapsedFunction?(max(0, seconds))
+    }
 
     private static func send(_ command: Int) {
         _ = sendCommandFunction?(command, nil)

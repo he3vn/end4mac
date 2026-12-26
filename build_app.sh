@@ -10,14 +10,24 @@ APP_BUNDLE="${BUILD_DIR}/${APP_NAME}.app"
 CONTENTS="${APP_BUNDLE}/Contents"
 MACOS_DIR="${CONTENTS}/MacOS"
 RESOURCES_DIR="${CONTENTS}/Resources"
+FRAMEWORKS_DIR="${CONTENTS}/Frameworks"
 
 rm -rf "${APP_BUNDLE}"
-mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
+mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}" "${FRAMEWORKS_DIR}"
 
 cp "${BUILD_DIR}/${APP_NAME}" "${MACOS_DIR}/${APP_NAME}"
 
 cp Resources/Info.plist "${CONTENTS}/Info.plist"
 cp Resources/*.png "${RESOURCES_DIR}/" 2>/dev/null || true
+
+# Now playing helper: loaded into /usr/bin/perl (an Apple-signed process) so
+# MediaRemote answers with the real title, artist, position, artwork and
+# controls on macOS 15.4 and later.
+cp Resources/NowPlaying/now-playing.pl "${RESOURCES_DIR}/now-playing.pl"
+clang -dynamiclib -fobjc-arc -fblocks -O2 -framework Foundation -framework CoreFoundation \
+    Resources/NowPlaying/End4MacNowPlaying.m \
+    -o "${FRAMEWORKS_DIR}/libEnd4MacNowPlaying.dylib"
+
 codesign --force --deep -s - "${APP_BUNDLE}"
 
 echo "Built ${APP_BUNDLE}"

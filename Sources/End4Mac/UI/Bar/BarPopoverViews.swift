@@ -1036,6 +1036,7 @@ private struct MixerMiniSlider: View {
 struct PopupEqualizer: View {
     let playing: Bool
     var height: CGFloat = 10
+    var color: Color = PopupStyle.accent
 
     private static let bars: [(period: Double, phase: Double)] = [(1.56, 0.4), (2.1, 2.3), (1.32, 4.1), (1.84, 1.2)]
 
@@ -1048,7 +1049,7 @@ struct PopupEqualizer: View {
                         ? 0.5 + 0.5 * abs(sin(t * 2 * .pi / Self.bars[index].period + Self.bars[index].phase))
                         : 0.22
                     RoundedRectangle(cornerRadius: height / 12)
-                        .fill(PopupStyle.accent)
+                        .fill(color)
                         .frame(width: height / 6, height: height * max(0.18, level))
                 }
             }
@@ -1804,11 +1805,19 @@ struct MediaPopup: View {
                     iconSize: 20
                 )
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(monitor.hasMedia ? monitor.mediaTitle : "No media")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(PopupStyle.foreground)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(monitor.hasMedia ? monitor.mediaTitle : "No media")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(PopupStyle.foreground)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        if monitor.hasMedia {
+                            // StableBar's bouncing volume bars beside the track title.
+                            PopupEqualizer(playing: monitor.isMediaPlaying, height: 12)
+                                .fixedSize()
+                                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
+                        }
+                    }
                     if monitor.hasMedia {
                         if !monitor.mediaArtist.isEmpty {
                             Text(monitor.mediaArtist)

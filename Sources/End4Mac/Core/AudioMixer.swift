@@ -378,6 +378,14 @@ final class AudioMixer {
 
     var isAvailable: Bool { Self.isAvailable }
 
+    /// The regular app responsible for `pid` when `pid` is a helper process —
+    /// WebKit's GPU service playing Safari/Search tab audio, a Chromium or
+    /// Electron helper, and so on — or nil when `pid` is an app itself.
+    nonisolated static func owningApp(for pid: pid_t) -> NSRunningApplication? {
+        guard let owner = MixerHardware.responsibleApp(for: pid), owner.activationPolicy == .regular else { return nil }
+        return owner
+    }
+
     /// Starts following CoreAudio. Cheap enough to keep running for the app's lifetime:
     /// it refreshes every two seconds and whenever the Sound popup opens.
     func start() {

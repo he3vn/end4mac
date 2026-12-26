@@ -362,9 +362,15 @@ struct TopBarView: View {
                 .foregroundStyle(Color.white.opacity(0.85))
                 .help("Input source")
         case .leaderRight:
-            DottedLeader()
-                .frame(width: 120, height: 10)
-                .opacity(0.8)
+            // While audio plays the dotted leader's dots turn into bouncing
+            // volume bars; when nothing plays it stays the reference dots.
+            if monitor.hasMedia && monitor.isMediaPlaying {
+                LeaderEqualizer(width: 120, height: 12)
+            } else {
+                DottedLeader()
+                    .frame(width: 120, height: 10)
+                    .opacity(0.8)
+            }
         case .media:
             mediaItem
         }
@@ -558,22 +564,13 @@ struct TopBarView: View {
             if !state.isArrangingBar { openPopup(.media) }
         } label: {
             HStack(spacing: 7) {
-                if monitor.hasMedia && monitor.isMediaPlaying {
-                    // While audio plays the circular badge steps aside for the
-                    // bouncing volume bars, standing on their own (no circle).
-                    PopupEqualizer(playing: true, height: 13, color: Color.white.opacity(0.95))
-                        .fixedSize()
+                ZStack {
+                    Circle()
+                        .fill(Color.white.opacity(monitor.hasMedia ? 0.24 : 0.16))
                         .frame(width: 22, height: 22)
-                } else {
-                    // Not playing: leave the reference frame's icon untouched.
-                    ZStack {
-                        Circle()
-                            .fill(Color.white.opacity(monitor.hasMedia ? 0.24 : 0.16))
-                            .frame(width: 22, height: 22)
-                        Image(systemName: monitor.hasMedia ? "pause.fill" : "music.note")
-                            .font(.system(size: monitor.hasMedia ? 8 : 10, weight: .semibold))
-                            .foregroundStyle(Color.white.opacity(monitor.hasMedia ? 0.95 : 0.78))
-                    }
+                    Image(systemName: monitor.hasMedia && monitor.isMediaPlaying ? "pause.fill" : "music.note")
+                        .font(.system(size: monitor.hasMedia && monitor.isMediaPlaying ? 8 : 10, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(monitor.hasMedia ? 0.95 : 0.78))
                 }
                 Text(mediaPillTitle)
                     .font(.system(size: 13, weight: .medium))
@@ -941,6 +938,48 @@ private struct DottedLeader: View {
             )
         }
         .allowsHitTesting(false)
+    }
+}
+
+/// The right dotted leader when audio is playing: every dot becomes a small
+/// rounded volume bar that rises and falls on its own rhythm, so the row
+/// ripples like a waveform. Canvas + TimelineView keeps it cheap at 20 fps.
+private struct LeaderEqualizer: View {
+    var width: CGFloat = 120
+    var height: CGFloat = 12
+    private static let count = 24
+    private static let barWidth: CGFloat = 1.8
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.05)) { context in
+            Canvas { ctx, size in
+                let t = context.date.timeIntervalSinceReferenceDate
+                let pitch = size.width / CGFloat(Self.count)
+                for index in 0..<Self.count {
+                    // Each dot gets its own period and phase so the row never
+                    // moves as one block.
+                    let period = 0.85 + Double((index * 7) % 11) * 0.12
+                    let phase = Double(index) * 0.73
+                    let wave = 0.62 * sin(t * 2 * .pi / period + phase)
+                        + 0.38 * sin(t * 2 * .pi / (period * 0.47 + 0.35) + phase * 1.9)
+                    let level = 0.16 + 0.84 * (wave + 1) / 2
+                    let barHeight = max(Self.barWidth, size.height * CGFloat(level))
+                    let rect = CGRect(
+                        x: CGFloat(index) * pitch + (pitch - Self.barWidth) / 2,
+                        y: (size.height - barHeight) / 2,
+                        width: Self.barWidth,
+                        height: barHeight
+                    )
+                    ctx.fill(
+                        Path(roundedRect: rect, cornerRadius: Self.barWidth / 2),
+                        with: .color(Color.white.opacity(0.82))
+                    )
+                }
+            }
+            .frame(width: width, height: height)
+        }
+        .allowsHitTesting(false)
+        .accessibilityLabel("Audio playing")
     }
 }
 

@@ -311,6 +311,7 @@ final class AudioMixer {
     @ObservationIgnored private var tapsTail: Task<Void, Never>?
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var isPolling = false
+    @ObservationIgnored private var playingSince: [String: Date] = [:]
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -334,17 +335,45 @@ final class AudioMixer {
         "com.apple.QuickTimePlayerX", "com.colliderli.iina", "org.videolan.vlc"
     ]
 
-    /// A browser or media app that CoreAudio says is outputting sound right now.
+    /// System processes and sound utilities that are never "media".
+    private static let nonMediaApps: Set<String> = [
+        "com.end4mac.shell", "com.apple.finder", "com.apple.dock", "com.apple.controlcenter",
+        "com.apple.controlstrip", "com.apple.systemuiserver", "com.apple.notificationcenterui",
+        "com.apple.quicklook.QuickLookUIService", "com.apple.universalaccessd",
+        "com.apple.avconferenced", "com.apple.CoreSpeech", "com.apple.mediaremoted"
+    ]
+
+    /// How long another app's audio must play continuously before it counts as
+    /// media, so keyboard clicks, alerts and notification chimes never show up.
+    private static let genericMediaDwell: TimeInterval = 1.8
+
+    /// An app that CoreAudio says is outputting sound right now.
     /// MediaRemote sometimes has no metadata at all for Safari/WebKit tab audio
-    /// (and YouTube Shorts), so the media pill falls back to this. Only the
-    /// known media apps are considered, so UI sound effects never show up.
+    /// (and YouTube Shorts), so the media pill falls back to this. Browsers and
+    /// media players are preferred and shown straight away; any other regular
+    /// app (Search, a game, a voice call, an Electron app…) shows up too once
+    /// its sound has been playing continuously for a moment.
     func playingMediaApp() -> MixerState.App? {
         let playing = state.apps.filter { $0.playing }
         guard !playing.isEmpty else { return nil }
         for id in Self.mediaAppOrder {
             if let app = playing.first(where: { $0.id == id }) { return app }
         }
-        return nil
+        let now = Date()
+        let generic = playing.filter { app in
+            app.regular
+                && !Self.nonMediaApps.contains(app.id)
+                && now.timeIntervalSince(playingSince[app.id] ?? now) >= Self.genericMediaDwell
+        }
+        return generic.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.first
+    }
+
+    /// Remembers since when each app has been playing (called after every poll).
+    private func updatePlayingSince() {
+        let now = Date()
+        let playing = Set(state.apps.filter(\.playing).map(\.id))
+        for id in playingSince.keys where !playing.contains(id) { playingSince[id] = nil }
+        for id in playing where playingSince[id] == nil { playingSince[id] = now }
     }
 
     var isAvailable: Bool { Self.isAvailable }
@@ -450,6 +479,7 @@ final class AudioMixer {
             running[id] = app.localizedName ?? id
         }
         perform(state.handle(.processesChanged(clients, apps: running)))
+        updatePlayingSince()
         let (outputs, defaultOutput) = Self.readOutputs()
         perform(state.handle(.outputsChanged(outputs, defaultOutput: defaultOutput)))
     }

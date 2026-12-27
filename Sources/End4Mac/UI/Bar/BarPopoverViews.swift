@@ -1118,13 +1118,28 @@ struct QuickPill: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            StableRoundButton(
-                symbol: icon,
-                active: isOn,
-                size: 28,
-                help: "Turn \(title) \(isOn ? "Off" : "On")",
-                action: onToggle
-            )
+            // Reference-style circular toggle: solid white disc with a dark
+            // glyph when on, faint disc with a white glyph when off.
+            Button(action: onToggle) {
+                ZStack {
+                    Circle()
+                        .fill(isOn ? PopupStyle.accent : PopupStyle.foreground.opacity(0.14))
+                    if icon == "bluetooth" {
+                        BluetoothGlyph()
+                            .stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+                            .frame(width: 11, height: 14)
+                            .foregroundStyle(isOn ? PopupStyle.accentText : PopupStyle.foreground)
+                    } else {
+                        Image(systemName: PopupSymbol.resolve(icon))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(isOn ? PopupStyle.accentText : PopupStyle.foreground)
+                    }
+                }
+                .frame(width: 28, height: 28)
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Turn \(title) \(isOn ? "Off" : "On")")
             Button(action: onExpand) {
                 HStack(spacing: 4) {
                     VStack(alignment: .leading, spacing: 1) {
@@ -1220,20 +1235,76 @@ struct PopupSegmented<Value: Hashable>: View {
 struct QuickTogglesPopup: View {
     var quick = QuickSystem.shared
     var awake = KeepAwakeController.shared
+    var btScanner = BluetoothScanner.shared
     @State private var expanded: QuickExpandedTile?
     @State private var localTick = Date()
+    @State private var pendingNetwork: String?
+    @State private var wifiPassword = ""
 
     private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
-    private var brightnessBinding: Binding<Double> {
-        Binding(
-            get: { quick.brightness },
-            set: { quick.setBrightness($0) }
-        )
+    /// "Other Networks" leaves out the network we are already joined to.
+    private var otherWiFiNetworks: [NearbyWiFiNetwork] {
+        let current = quick.wifiSSID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return quick.nearbyWiFiNetworks
+            .filter { current.isEmpty || $0.ssid != current }
+            .sorted { $0.rssi > $1.rssi }
     }
 
-    private var mainScreenName: String {
-        NSScreen.main?.localizedName ?? "Display"
+    private func selectWiFiNetwork(_ network: NearbyWiFiNetwork) {
+        guard quick.connectingWiFiSSID == nil else { return }
+        if network.isSecure {
+            pendingNetwork = network.ssid
+            wifiPassword = ""
+        } else {
+            pendingNetwork = nil
+            wifiPassword = ""
+            quick.connectWiFi(ssid: network.ssid, password: nil)
+        }
+        refreshSoon()
+    }
+
+    private func joinPendingNetwork() {
+        guard let ssid = pendingNetwork else { return }
+        let password = wifiPassword
+        pendingNetwork = nil
+        wifiPassword = ""
+        quick.connectWiFi(ssid: ssid, password: password.isEmpty ? nil : password)
+        refreshSoon()
+    }
+
+    private var connectedBluetoothName: String? {
+        quick.pairedBluetoothDevices.first(where: { $0.isConnected })?.name
+    }
+
+    /// Signal-strength level (0…1) used by the variable-value Wi‑Fi glyph.
+    private func signalLevel(_ rssi: Int) -> Double {
+        let clamped = max(-95, min(-45, rssi))
+        return Double(clamped + 95) / 50.0
+    }
+
+    private func toggleWiFiExpanded() {
+        if expanded == .wifi {
+            expanded = nil
+            pendingNetwork = nil
+            wifiPassword = ""
+        } else {
+            expanded = .wifi
+            quick.scanWiFi()
+        }
+        refreshSoon()
+    }
+
+    private func toggleBluetoothExpanded() {
+        if expanded == .bluetooth {
+            expanded = nil
+            btScanner.stop()
+        } else {
+            expanded = .bluetooth
+            quick.refresh(full: true)
+            btScanner.start()
+        }
+        refreshSoon()
     }
 
     private var awakeStatus: String {
@@ -1263,10 +1334,10 @@ struct QuickTogglesPopup: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // Connections: Wi-Fi + Bluetooth
+            // Connections: Wi-Fi + Bluetooth (both expand in place)
             PopupCard {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
+                    HStack(alignment: .top, spacing: 8) {
                         QuickPill(
                             icon: quick.wifiPower ? "wifi" : "wifi.slash",
                             title: "Wi‑Fi",
@@ -1274,62 +1345,38 @@ struct QuickTogglesPopup: View {
                             isOn: quick.wifiPower,
                             expandable: quick.wifiPower,
                             expanded: expanded == .wifi,
-                            onToggle: { quick.toggleWiFi() },
-                            onExpand: {
-                                expanded = expanded == .wifi ? nil : .wifi
+                            onToggle: {
+                                quick.toggleWiFi()
+                                if !quick.wifiPower {
+                                    expanded = nil
+                                    pendingNetwork = nil
+                                    wifiPassword = ""
+                                }
                                 refreshSoon()
-                            }
+                            },
+                            onExpand: toggleWiFiExpanded
                         )
                         QuickPill(
-                            icon: "dot.radiowaves.left.and.right",
+                            icon: "bluetooth",
                             title: "Bluetooth",
-                            status: quick.bluetoothPower ? "On" : "Off",
+                            status: quick.bluetoothPower ? (connectedBluetoothName ?? "On") : "Off",
                             isOn: quick.bluetoothPower,
                             expandable: quick.bluetoothPower,
                             expanded: expanded == .bluetooth,
                             onToggle: {
                                 quick.toggleBluetooth()
-                                if !quick.bluetoothPower { expanded = nil }
+                                if !quick.bluetoothPower {
+                                    expanded = nil
+                                    btScanner.stop()
+                                }
                                 refreshSoon()
                             },
-                            onExpand: {
-                                expanded = expanded == .bluetooth ? nil : .bluetooth
-                                refreshSoon()
-                            }
+                            onExpand: toggleBluetoothExpanded
                         )
                     }
 
-                    if expanded == .wifi {
-                        PopupDivider()
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(quick.wifiSSID.flatMap { $0.isEmpty ? nil : "Connected to \($0)" } ?? "Wi‑Fi is on")
-                                .font(.system(size: 12))
-                                .foregroundStyle(PopupStyle.foreground)
-                            if !quick.localIP.isEmpty {
-                                let ip = quick.localIP
-                                PopupDetailRow(label: "IP address", value: ip)
-                            }
-                            PopupSoundLink(title: "Network Settings…") {
-                                quick.openNetworkSettings()
-                            }
-                            .padding(.horizontal, -4)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-
-                    if expanded == .bluetooth {
-                        PopupDivider()
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Bluetooth is on")
-                                .font(.system(size: 12))
-                                .foregroundStyle(PopupStyle.foreground)
-                            PopupSoundLink(title: "Bluetooth Settings…") {
-                                quick.openBluetoothSettings()
-                            }
-                            .padding(.horizontal, -4)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    if expanded == .wifi { wifiDetails }
+                    if expanded == .bluetooth { bluetoothDetails }
                 }
             }
 
@@ -1370,21 +1417,26 @@ struct QuickTogglesPopup: View {
                 }
             }
 
-            // Display: brightness (built-in displays only) + Dark Mode chip
+            // Displays: one card per physical screen (HP 2311x, Built-in Display, …)
+            // with its own name, resolution and — where macOS exposes it — its
+            // own brightness slider, plus the Dark Mode chip.
             PopupCard {
-                VStack(alignment: .leading, spacing: 10) {
-                    if quick.hasBrightness {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "sun.max.fill")
-                                    .frame(width: 14)
-                                Text(mainScreenName)
-                                    .lineLimit(1)
-                                Spacer(minLength: 4)
+                VStack(alignment: .leading, spacing: 12) {
+                    if quick.displays.isEmpty {
+                        HStack(spacing: 6) {
+                            Image(systemName: "display")
+                                .frame(width: 16)
+                            Text("No displays found")
+                                .font(.system(size: 12, weight: .medium))
+                            Spacer(minLength: 4)
+                        }
+                        .opacity(0.7)
+                    } else {
+                        ForEach(Array(quick.displays.enumerated()), id: \.element.id) { index, display in
+                            if index > 0 {
+                                PopupDivider()
                             }
-                            .font(.system(size: 11, weight: .medium))
-                            .opacity(0.7)
-                            PopupFilledSlider(value: brightnessBinding, icon: "sun.max.fill", iconSize: 12, height: 28)
+                            displaySection(display)
                         }
                     }
                     PopupChip(
@@ -1422,9 +1474,471 @@ struct QuickTogglesPopup: View {
         .padding(.vertical, PopupStyle.vPad)
         .onAppear {
             quick.refresh(full: true)
+            // Warm the network list as soon as Quick toggles opens so the
+            // expanded Wi‑Fi section already has results when tapped.
+            if quick.wifiPower, !quick.isScanningWiFi {
+                quick.scanWiFi()
+            }
+            // Developer hooks to verify the expanded sections visually.
+            if CommandLine.arguments.contains("--test-expand-wifi") {
+                expanded = .wifi
+                quick.scanWiFi()
+                refreshSoon()
+            } else if CommandLine.arguments.contains("--test-expand-bluetooth") {
+                expanded = .bluetooth
+                quick.refresh(full: true)
+                btScanner.start()
+                refreshSoon()
+            }
+        }
+        .onChange(of: btScanner.isScanning) { _, _ in
+            refreshSoon()
+        }
+        .onChange(of: quick.isScanningWiFi) { _, _ in
+            refreshSoon()
         }
         .onReceive(ticker) { date in
             localTick = date
+        }
+    }
+
+    // MARK: - Wi‑Fi details
+
+    @ViewBuilder
+    private var wifiDetails: some View {
+        PopupDivider()
+        VStack(alignment: .leading, spacing: 8) {
+            // My Network: the saved network this Mac is joined to right now.
+            Text("My Network")
+                .font(.system(size: 11, weight: .semibold))
+                .opacity(PopupStyle.muted)
+
+            if let ssid = quick.wifiSSID, !ssid.isEmpty {
+                HStack(spacing: 8) {
+                    ZStack {
+                        Circle().fill(PopupStyle.accent)
+                        Image(systemName: "wifi")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(PopupStyle.accentText)
+                    }
+                    .frame(width: 28, height: 28)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(ssid)
+                            .font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1)
+                        Text(quick.localIP.isEmpty ? "Connected" : "Connected · IP \(quick.localIP)")
+                            .font(.system(size: 10.5))
+                            .monospacedDigit()
+                            .opacity(PopupStyle.muted)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 13))
+                        .opacity(0.85)
+                        .help("Saved and connected")
+                }
+                .padding(.horizontal, 6)
+                .frame(height: 38)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(PopupStyle.foreground.opacity(0.07))
+                )
+            } else {
+                HStack(spacing: 8) {
+                    ZStack {
+                        Circle().fill(PopupStyle.foreground.opacity(0.10))
+                        Image(systemName: quick.wifiPower ? "wifi" : "wifi.slash")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .frame(width: 28, height: 28)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(quick.wifiPower ? "Not connected" : "Wi‑Fi is off")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .lineLimit(1)
+                        Text(quick.wifiPower ? "Pick a network below to join it" : "Turn Wi‑Fi on to see saved networks")
+                            .font(.system(size: 10.5))
+                            .opacity(PopupStyle.muted)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                }
+                .padding(.horizontal, 6)
+                .frame(height: 38)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(PopupStyle.foreground.opacity(0.05))
+                )
+            }
+
+            // "Other Networks" heading with scanning spinner + rescan button
+            HStack(spacing: 6) {
+                Text("Other Networks")
+                    .font(.system(size: 11, weight: .semibold))
+                    .opacity(PopupStyle.muted)
+                if quick.isScanningWiFi {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(PopupStyle.foreground)
+                        .scaleEffect(0.72)
+                        .frame(width: 14, height: 14)
+                }
+                Spacer(minLength: 4)
+                if !quick.isScanningWiFi {
+                    Button {
+                        pendingNetwork = nil
+                        wifiPassword = ""
+                        quick.scanWiFi()
+                        refreshSoon()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .opacity(0.6)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Scan for networks again")
+                }
+            }
+
+            let networks = Array(otherWiFiNetworks.prefix(10))
+            if networks.isEmpty {
+                Text(otherNetworksEmptyMessage)
+                    .font(.system(size: 11.5))
+                    .opacity(PopupStyle.muted)
+                    .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                VStack(spacing: 2) {
+                    ForEach(networks) { network in
+                        Button {
+                            selectWiFiNetwork(network)
+                        } label: {
+                            HStack(spacing: 8) {
+                                ZStack {
+                                    Circle().fill(PopupStyle.foreground.opacity(0.08))
+                                    Image(systemName: "wifi", variableValue: signalLevel(network.rssi))
+                                        .font(.system(size: 11, weight: .semibold))
+                                }
+                                .frame(width: 26, height: 26)
+                                Text(network.ssid)
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(PopupStyle.foreground)
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                if quick.connectingWiFiSSID == network.ssid {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                        .tint(PopupStyle.foreground)
+                                        .scaleEffect(0.68)
+                                        .frame(width: 14, height: 14)
+                                } else if network.isSecure {
+                                    Image(systemName: "lock.fill")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .opacity(0.7)
+                                }
+                            }
+                            .padding(.horizontal, 6)
+                            .frame(height: 32)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(PopupStyle.foreground.opacity(0.045))
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(network.isSecure ? "Join \(network.ssid) (password required)" : "Join \(network.ssid) (open network)")
+                    }
+                }
+            }
+
+            // Password prompt for a secured network, inline under the list.
+            if let pending = pendingNetwork {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text("Password for \(pending)")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Button {
+                            pendingNetwork = nil
+                            wifiPassword = ""
+                            refreshSoon()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 10, weight: .bold))
+                                .opacity(0.6)
+                                .frame(width: 20, height: 20)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Cancel")
+                    }
+                    HStack(spacing: 6) {
+                        SecureField("Password", text: $wifiPassword)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 12))
+                            .foregroundStyle(PopupStyle.foreground)
+                            .padding(.horizontal, 10)
+                            .frame(height: 28)
+                            .background(Capsule().fill(PopupStyle.foreground.opacity(0.08)))
+                            .overlay(Capsule().strokeBorder(PopupStyle.hairline, lineWidth: 0.5))
+                            .onSubmit { joinPendingNetwork() }
+                        Button {
+                            joinPendingNetwork()
+                        } label: {
+                            Text("Join")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(PopupStyle.accentText)
+                                .padding(.horizontal, 13)
+                                .frame(height: 28)
+                                .background(Capsule().fill(PopupStyle.accent))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(wifiPassword.isEmpty || quick.connectingWiFiSSID != nil)
+                        .opacity(wifiPassword.isEmpty ? 0.45 : 1)
+                    }
+                    Text("macOS checks the password and saves it in your Keychain when it's right.")
+                        .font(.system(size: 10))
+                        .opacity(0.5)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(PopupStyle.foreground.opacity(0.055))
+                )
+            }
+
+            if let error = quick.wifiConnectError {
+                Text(error)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.5))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            PopupSoundLink(title: "Wi‑Fi Settings…") {
+                quick.openNetworkSettings()
+            }
+            .padding(.horizontal, -4)
+            .padding(.top, 1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var otherNetworksEmptyMessage: String {
+        if quick.isScanningWiFi {
+            return "Scanning for networks…"
+        }
+        if quick.wifiScanFailed {
+            return "Couldn't scan for networks. Tap refresh to try again."
+        }
+        return "No other networks found nearby"
+    }
+
+    // MARK: - Bluetooth details
+
+    @ViewBuilder
+    private var bluetoothDetails: some View {
+        PopupDivider()
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ZStack {
+                    Circle()
+                        .fill(quick.bluetoothPower ? PopupStyle.accent : PopupStyle.foreground.opacity(0.14))
+                    BluetoothGlyph()
+                        .stroke(style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
+                        .frame(width: 11, height: 14)
+                        .foregroundStyle(quick.bluetoothPower ? PopupStyle.accentText : PopupStyle.foreground)
+                }
+                .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(connectedBluetoothName ?? "Bluetooth")
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                    Text(connectedBluetoothName == nil ? (quick.bluetoothPower ? "On" : "Off") : "Connected")
+                        .font(.system(size: 10.5))
+                        .opacity(PopupStyle.muted)
+                }
+                Spacer(minLength: 4)
+                if btScanner.isScanning {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(PopupStyle.foreground)
+                        .scaleEffect(0.72)
+                        .frame(width: 14, height: 14)
+                }
+            }
+
+            Text("My Devices")
+                .font(.system(size: 11, weight: .semibold))
+                .opacity(PopupStyle.muted)
+
+            if quick.pairedBluetoothDevices.isEmpty {
+                Text("No devices paired")
+                    .font(.system(size: 12))
+                    .opacity(PopupStyle.muted)
+                    .padding(.vertical, 2)
+            } else {
+                VStack(spacing: 2) {
+                    ForEach(quick.pairedBluetoothDevices) { device in
+                        HStack(spacing: 8) {
+                            ZStack {
+                                Circle().fill(PopupStyle.foreground.opacity(0.08))
+                                Image(systemName: device.isConnected ? "headphones" : "dot.radiowaves.left.and.right")
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                            .frame(width: 26, height: 26)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(device.name)
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .lineLimit(1)
+                                Text(device.isConnected ? "Connected" : "Not Connected")
+                                    .font(.system(size: 10))
+                                    .opacity(PopupStyle.muted)
+                            }
+                            Spacer(minLength: 4)
+                            if device.isConnected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .opacity(0.8)
+                            }
+                        }
+                        .padding(.horizontal, 6)
+                        .frame(height: 34)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(PopupStyle.foreground.opacity(0.045))
+                        )
+                    }
+                }
+            }
+
+            HStack(spacing: 6) {
+                Text("Nearby")
+                    .font(.system(size: 11, weight: .semibold))
+                    .opacity(PopupStyle.muted)
+                Spacer(minLength: 4)
+                if !btScanner.isScanning {
+                    Button {
+                        btScanner.start()
+                        refreshSoon()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .opacity(0.6)
+                            .frame(width: 20, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Scan for nearby Bluetooth devices")
+                }
+            }
+
+            if let status = btScanner.statusMessage {
+                Text(status)
+                    .font(.system(size: 11.5))
+                    .opacity(PopupStyle.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if btScanner.devices.isEmpty {
+                Text(btScanner.isScanning ? "Looking for nearby devices…" : "No nearby devices found")
+                    .font(.system(size: 11.5))
+                    .opacity(PopupStyle.muted)
+            } else {
+                VStack(spacing: 2) {
+                    ForEach(btScanner.devices.prefix(8)) { device in
+                        HStack(spacing: 8) {
+                            ZStack {
+                                Circle().fill(PopupStyle.foreground.opacity(0.08))
+                                Image(systemName: "dot.radiowaves.left.and.right")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                            }
+                            .frame(width: 26, height: 26)
+                            Text(device.name)
+                                .font(.system(size: 12.5, weight: .medium))
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            Image(systemName: "wifi", variableValue: signalLevel(device.rssi))
+                                .font(.system(size: 10, weight: .semibold))
+                                .opacity(0.6)
+                        }
+                        .padding(.horizontal, 6)
+                        .frame(height: 30)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(PopupStyle.foreground.opacity(0.045))
+                        )
+                    }
+                }
+            }
+
+            PopupSoundLink(title: "Bluetooth Settings…") {
+                quick.openBluetoothSettings()
+            }
+            .padding(.horizontal, -4)
+            .padding(.top, 1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: - Per-display brightness card
+
+    @ViewBuilder
+    private func displaySection(_ display: QuickDisplay) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: display.isBuiltIn ? "laptopcomputer" : "display")
+                    .font(.system(size: 12, weight: .medium))
+                    .frame(width: 16)
+                Text(display.name)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text(display.resolution)
+                    .font(.system(size: 11, weight: .medium))
+                    .monospacedDigit()
+                    .opacity(0.65)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .opacity(0.88)
+
+            if display.canChangeBrightness {
+                PopupFilledSlider(
+                    value: Binding(
+                        get: { quick.brightnessBindingValue(for: display.id) },
+                        set: { quick.setBrightness($0, for: display.id) }
+                    ),
+                    icon: "sun.max.fill",
+                    iconSize: 12,
+                    height: 28
+                )
+            } else {
+                HStack(spacing: 6) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text("Brightness is controlled with this display's own buttons")
+                        .font(.system(size: 10.5))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+                .foregroundStyle(PopupStyle.foreground.opacity(0.55))
+                .padding(.horizontal, 9)
+                .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 15).fill(PopupStyle.foreground.opacity(0.06)))
+            }
         }
     }
 }

@@ -135,9 +135,13 @@ struct TopBarView: View {
             ? monitor.username
             : state.userCardName
 
-        return ZStack {
+        return GeometryReader { geo in
+            // Every island capsule shares the same width so Left, Center and
+            // Right read as one balanced set (all three identical in size).
+            let islandWidth = min(440, max(240, (geo.size.width - 56) / 3))
+            ZStack {
             // Left and Right islands anchored to screen edges
-            HStack {
+            HStack(spacing: 0) {
                 // Left Island: [ <> ] + quick tools + Avatar/User pill
                 HStack(spacing: 6) {
                     Button {
@@ -200,14 +204,14 @@ struct TopBarView: View {
                     .help("Open Avatar & Profile Settings")
                 }
                 .padding(.horizontal, 5)
-                .frame(height: 36)
+                .frame(width: islandWidth, height: 36)
                 .background(Capsule().fill(islandFill))
                 .overlay(Capsule().strokeBorder(Color(red: 0.14, green: 0.11, blue: 0.09).opacity(0.85), lineWidth: 1.2))
 
                 Spacer(minLength: 8)
 
                 // Right Island: quick tools + cream system capsule + gradient battery + CPU badge + power
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     islandToolButton("viewfinder", tint: softCreamInk.opacity(0.72), help: "Screenshot selection") {
                         let task = Process()
                         task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
@@ -228,7 +232,7 @@ struct TopBarView: View {
                     }
 
                     // Signature frame_009 warm cream capsule: sound, mic, wifi, bluetooth, bell, battery
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         volumeItem
                         micItem
                         wifiItem
@@ -247,7 +251,7 @@ struct TopBarView: View {
                     }
                     .foregroundStyle(creamIconInk)
                     .shadow(color: .clear, radius: 0)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 8)
                     .frame(height: 28)
                     .background(Capsule().fill(innerCreamPill))
 
@@ -268,12 +272,15 @@ struct TopBarView: View {
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(softCreamInk)
+                                .lineLimit(1)
+                                .fixedSize()
                         }
                         .padding(.leading, 4)
-                        .padding(.trailing, 10)
+                        .padding(.trailing, 8)
                         .frame(height: 28)
                         .background(Capsule().fill(innerDarkPill))
                         .contentShape(Capsule())
+                        .fixedSize()
                     }
                     .buttonStyle(.plain)
                     .barPopupAnchor(.weather)
@@ -281,10 +288,7 @@ struct TopBarView: View {
 
                     // Clean Power button: single cream scalloped seal with dark power icon
                     Button {
-                        let task = Process()
-                        task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-                        task.arguments = ["-e", "tell application \"System Events\" to keystroke \"q\" using {control down, command down}"]
-                        try? task.run()
+                        PowerMenuPresenter.present()
                     } label: {
                         ZStack {
                             Image(systemName: "seal.fill")
@@ -298,10 +302,10 @@ struct TopBarView: View {
                         .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
-                    .help("Lock Screen")
+                    .help("Power options (Lock, Sleep, Restart, Shut Down)")
                 }
                 .padding(.horizontal, 5)
-                .frame(height: 36)
+                .frame(width: islandWidth, height: 36)
                 .background(Capsule().fill(islandFill))
                 .overlay(Capsule().strokeBorder(Color(red: 0.14, green: 0.11, blue: 0.09).opacity(0.85), lineWidth: 1.2))
             }
@@ -338,9 +342,11 @@ struct TopBarView: View {
                 .background(Capsule().fill(innerDarkPill))
             }
             .padding(.horizontal, 6)
-            .frame(height: 36)
+            .frame(width: islandWidth, height: 36)
             .background(Capsule().fill(islandFill))
             .overlay(Capsule().strokeBorder(Color(red: 0.14, green: 0.11, blue: 0.09).opacity(0.85), lineWidth: 1.2))
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, maxHeight: 44)
@@ -354,7 +360,7 @@ struct TopBarView: View {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(tint ?? barMuted)
-                .frame(width: 24, height: 26)
+                .frame(width: 22, height: 26)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1497,8 +1503,49 @@ private final class LeaderEqualizerNSView: NSView {
     }
 }
 
+/// Native context menu for the top-bar Power button (works reliably inside
+/// non-activating NSPanel without requiring Accessibility permissions).
+@MainActor
+private final class PowerMenuPresenter: NSObject {
+    static let shared = PowerMenuPresenter()
+
+    static func present() {
+        let menu = NSMenu()
+
+        let lock = NSMenuItem(title: "Lock Screen", action: #selector(lockAction), keyEquivalent: "")
+        lock.target = shared
+        lock.image = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: "Lock Screen")
+        menu.addItem(lock)
+
+        let sleep = NSMenuItem(title: "Sleep", action: #selector(sleepAction), keyEquivalent: "")
+        sleep.target = shared
+        sleep.image = NSImage(systemSymbolName: "moon.fill", accessibilityDescription: "Sleep")
+        menu.addItem(sleep)
+
+        menu.addItem(.separator())
+
+        let restart = NSMenuItem(title: "Restart…", action: #selector(restartAction), keyEquivalent: "")
+        restart.target = shared
+        restart.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "Restart")
+        menu.addItem(restart)
+
+        let shutDown = NSMenuItem(title: "Shut Down…", action: #selector(shutDownAction), keyEquivalent: "")
+        shutDown.target = shared
+        shutDown.image = NSImage(systemSymbolName: "power", accessibilityDescription: "Shut Down")
+        menu.addItem(shutDown)
+
+        let mouse = NSEvent.mouseLocation
+        menu.popUp(positioning: nil, at: NSPoint(x: mouse.x - 12, y: mouse.y - 16), in: nil)
+    }
+
+    @objc private func lockAction() { QuickSystem.shared.lockScreen() }
+    @objc private func sleepAction() { QuickSystem.shared.sleepSystem() }
+    @objc private func restartAction() { QuickSystem.shared.restartSystem() }
+    @objc private func shutDownAction() { QuickSystem.shared.shutDownSystem() }
+}
+
 /// Simple Bluetooth rune (SF Symbols has no `bluetooth` glyph).
-private struct BluetoothGlyph: Shape {
+struct BluetoothGlyph: Shape {
     func path(in rect: CGRect) -> Path {
         let w = rect.width
         let h = rect.height

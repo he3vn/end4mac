@@ -7,6 +7,45 @@ import SwiftUI
 
 // MARK: - Quick system state (Wi‑Fi, Bluetooth, brightness, Dark Mode, mic, IP)
 
+/// One physical display as macOS reports it (built-in panel or an external
+/// monitor such as the HP 2311x). Kept separate so the Quick toggles popup can
+/// label and control each screen on its own instead of lumping them together.
+struct QuickDisplay: Identifiable, Equatable {
+    let id: CGDirectDisplayID
+    let name: String
+    let resolution: String
+    let isBuiltIn: Bool
+    let isMain: Bool
+    let canChangeBrightness: Bool
+    var brightness: Double
+}
+
+/// A Wi‑Fi network found by the live scan, deduplicated per SSID (strongest BSSID).
+struct NearbyWiFiNetwork: Identifiable, Equatable {
+    let id: String
+    let ssid: String
+    let rssi: Int
+    let isSecure: Bool
+    let isConnected: Bool
+}
+
+/// Wrapper so a scanned CWNetwork (NSObject, not Sendable) can travel back
+/// from the background scan to the main actor and be used to associate.
+private struct ScannedWiFiBox: @unchecked Sendable {
+    let network: CWNetwork
+    let ssid: String
+    let rssi: Int
+    let secure: Bool
+}
+
+/// A Bluetooth device already paired with this Mac.
+struct PairedBluetoothDevice: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let address: String
+    let isConnected: Bool
+}
+
 /// Live system controls used by the bar's quick-action dots and the
 /// Quick Toggles / Sound popups. Everything here reads or changes the real
 /// state of this Mac (no placeholders, no per-second subprocesses).
@@ -18,9 +57,20 @@ final class QuickSystem {
     var wifiPower: Bool = true
     var wifiSSID: String?
     var wifiAvailable: Bool = false
+    var nearbyWiFiNetworks: [NearbyWiFiNetwork] = []
+    var isScanningWiFi: Bool = false
+    var wifiScanFailed: Bool = false
+    /// SSID currently being joined (shows an inline spinner) and the last error.
+    var connectingWiFiSSID: String?
+    var wifiConnectError: String?
+    private var scannedWiFiBySSID: [String: ScannedWiFiBox] = [:]
 
     var bluetoothPower: Bool = true
     var bluetoothAvailable: Bool = false
+    var pairedBluetoothDevices: [PairedBluetoothDevice] = []
+
+    /// Every online display, main first, each with its own name/resolution/brightness.
+    var displays: [QuickDisplay] = []
 
     var hasBrightness: Bool = false
     var brightness: Double = 0.5
@@ -65,16 +115,9 @@ final class QuickSystem {
                 brightnessWritable = unsafeBitCast(w, to: (@convention(c) (CGDirectDisplayID) -> Bool).self)
             }
         }
-        var displayCount: UInt32 = 0
-        CGGetOnlineDisplayList(0, nil, &displayCount)
-        if displayCount > 0 {
-            var displays = [CGDirectDisplayID](repeating: 0, count: Int(displayCount))
-            CGGetOnlineDisplayList(displayCount, &displays, &displayCount)
-            if let builtin = displays.first(where: { CGDisplayIsBuiltin($0) != 0 }) {
-                displayID = builtin
-                hasBrightness = true
-            }
-        }
+        // Displays are enumerated on every refresh: a mirrored pair still has
+        // two distinct CGDirectDisplayIDs (e.g. HP 2311x + Built-in Display).
+        refreshDisplays()
 
         // IOBluetooth controller power.
         if let io = dlopen("/System/Library/Frameworks/IOBluetooth.framework/IOBluetooth", RTLD_NOW) {
@@ -107,15 +150,7 @@ final class QuickSystem {
             bluetoothPower = g() != 0
         }
 
-        if hasBrightness, let get = brightnessGetter {
-            var value: Float = 0
-            if get(displayID, &value) == 0 {
-                brightness = Double(max(0, min(1, value)))
-            }
-            if let writable = brightnessWritable {
-                hasBrightness = writable(displayID)
-            }
-        }
+        refreshDisplays()
 
         let input = AudioControl.readInput()
         micVolume = input.volume
@@ -124,7 +159,103 @@ final class QuickSystem {
         refreshCounter += 1
         if full || refreshCounter % 3 == 0 {
             localIP = Self.primaryIPv4Address() ?? ""
+            refreshBluetoothDevices()
+            if !wifiPower { nearbyWiFiNetworks = [] }
         }
+    }
+
+    // MARK: - Displays
+
+    /// Re-reads every online display and its own brightness. The built-in
+    /// panel and an external monitor are kept as separate entries even while
+    /// mirrored, so nothing is labelled with the wrong screen's name.
+    private func refreshDisplays() {
+        var count: UInt32 = 0
+        CGGetOnlineDisplayList(0, nil, &count)
+        guard count > 0 else {
+            displays = []
+            hasBrightness = false
+            return
+        }
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        CGGetOnlineDisplayList(count, &ids, &count)
+        var screensByID: [CGDirectDisplayID: NSScreen] = [:]
+        for screen in NSScreen.screens {
+            if let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
+                screensByID[number.uint32Value] = screen
+            }
+        }
+
+        var updated: [QuickDisplay] = ids.prefix(Int(count)).map { id in
+            let builtIn = CGDisplayIsBuiltin(id) != 0
+            var value = 0.0
+            var writable = false
+            if let get = brightnessGetter {
+                var raw: Float = 0
+                if get(id, &raw) == 0 {
+                    value = Double(max(0, min(1, raw)))
+                    writable = true
+                }
+            }
+            if let canChange = brightnessWritable, canChange(id) == false {
+                writable = false
+            }
+            let name: String
+            if builtIn {
+                name = "Built-in Display"
+            } else if let screen = screensByID[id] {
+                name = screen.localizedName
+            } else if let screen = NSScreen.screens.first(where: { screen in
+                abs(screen.frame.width - CGFloat(CGDisplayPixelsWide(id))) < 2
+                    && abs(screen.frame.height - CGFloat(CGDisplayPixelsHigh(id))) < 2
+            }) {
+                name = screen.localizedName
+            } else {
+                name = "Display \(CGDisplayVendorNumber(id))-\(CGDisplayModelNumber(id))"
+            }
+            let resolution = "\(CGDisplayPixelsWide(id)) × \(CGDisplayPixelsHigh(id))"
+            return QuickDisplay(
+                id: id,
+                name: name,
+                resolution: resolution,
+                isBuiltIn: builtIn,
+                isMain: CGDisplayIsMain(id) != 0,
+                canChangeBrightness: writable,
+                brightness: value
+            )
+        }
+        // Main display first, then other external screens, built-in panel last.
+        updated.sort { a, b in
+            if a.isMain != b.isMain { return a.isMain }
+            if a.isBuiltIn != b.isBuiltIn { return !a.isBuiltIn }
+            return a.id < b.id
+        }
+        displays = updated
+
+        if let controllable = updated.first(where: { $0.canChangeBrightness }) {
+            displayID = controllable.id
+            hasBrightness = true
+            brightness = controllable.brightness
+        } else {
+            hasBrightness = false
+        }
+    }
+
+    /// Sets the brightness of one specific display (not whichever screen is main).
+    func setBrightness(_ value: Double, for displayID: CGDirectDisplayID) {
+        guard let index = displays.firstIndex(where: { $0.id == displayID }),
+              displays[index].canChangeBrightness else { return }
+        let clamped = max(0, min(1, value))
+        displays[index].brightness = clamped
+        brightnessSetter?(displayID, Float(clamped))
+        if displayID == self.displayID {
+            brightness = clamped
+        }
+    }
+
+    /// Brightness value for a given display, clamped for slider bindings.
+    func brightnessBindingValue(for displayID: CGDirectDisplayID) -> Double {
+        displays.first(where: { $0.id == displayID })?.brightness ?? 0
     }
 
     // MARK: - Actions
@@ -146,8 +277,156 @@ final class QuickSystem {
             return
         }
         wifiPower = target
+        if !target {
+            nearbyWiFiNetworks = []
+            isScanningWiFi = false
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             self?.refresh()
+        }
+    }
+
+    /// Scans for nearby Wi‑Fi networks off the main thread and publishes the
+    /// strongest BSSID per SSID, sorted by signal strength. Safe to call
+    /// repeatedly (e.g. when the Wi‑Fi section is expanded or Refresh is hit).
+    func scanWiFi() {
+        guard CWWiFiClient.shared().interfaces()?.first?.powerOn() == true else {
+            nearbyWiFiNetworks = []
+            isScanningWiFi = false
+            return
+        }
+        isScanningWiFi = true
+        wifiScanFailed = false
+        Task { [weak self] in
+            typealias ScanResult = (networks: [NearbyWiFiNetwork], scanned: [String: ScannedWiFiBox], failed: Bool)
+            let result = await Task.detached(priority: .userInitiated) { () -> ScanResult in
+                guard let iface = CWWiFiClient.shared().interfaces()?.first, iface.powerOn() else {
+                    return ([], [:], false)
+                }
+                var best: [String: ScannedWiFiBox] = [:]
+                do {
+                    let found = try iface.scanForNetworks(withSSID: nil)
+                    for network in found {
+                        guard let ssid = network.ssid, !ssid.isEmpty else { continue }
+                        let rssi = network.rssiValue
+                        let secure = !network.supportsSecurity(.none)
+                        if let existing = best[ssid], existing.rssi >= rssi { continue }
+                        best[ssid] = ScannedWiFiBox(network: network, ssid: ssid, rssi: rssi, secure: secure)
+                    }
+                } catch {
+                    return ([], [:], true)
+                }
+                let list = best.values.map { box in
+                    NearbyWiFiNetwork(
+                        id: box.ssid,
+                        ssid: box.ssid,
+                        rssi: box.rssi,
+                        isSecure: box.secure,
+                        isConnected: false
+                    )
+                }
+                .sorted { $0.rssi > $1.rssi }
+                return (list, best, false)
+            }.value
+            guard let self else { return }
+            self.scannedWiFiBySSID = result.scanned
+            self.nearbyWiFiNetworks = result.networks
+            self.wifiScanFailed = result.failed
+            self.isScanningWiFi = false
+            self.refresh()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                BarPopupController.shared.refreshLayout()
+            }
+        }
+    }
+
+    /// Joins a scanned network. `password` is nil for open networks; for
+    /// secured networks macOS checks the password and reports a wrong one.
+    func connectWiFi(ssid: String, password: String?) {
+        guard let box = scannedWiFiBySSID[ssid] else {
+            wifiConnectError = "Scan again and pick \(ssid) from the list"
+            return
+        }
+        guard connectingWiFiSSID == nil else { return }
+        connectingWiFiSSID = ssid
+        wifiConnectError = nil
+        Task { [weak self] in
+            let message = await Task.detached(priority: .userInitiated) { () -> String? in
+                guard let iface = CWWiFiClient.shared().interfaces()?.first else {
+                    return "Wi‑Fi interface is unavailable"
+                }
+                do {
+                    try iface.associate(to: box.network, password: password)
+                    return nil
+                } catch {
+                    return error.localizedDescription
+                }
+            }.value
+            guard let self else { return }
+            self.connectingWiFiSSID = nil
+            if let message {
+                self.wifiConnectError = message
+                ShellState.shared.showToast(
+                    title: "Couldn't join \(ssid)",
+                    subtitle: message,
+                    icon: "wifi.exclamationmark"
+                )
+            } else {
+                self.wifiSSID = ssid
+                self.wifiConnectError = nil
+                ShellState.shared.showToast(
+                    title: "Joined \(ssid)",
+                    subtitle: self.localIP.isEmpty ? "Connected" : self.localIP,
+                    icon: "wifi"
+                )
+                self.refresh(full: true)
+                self.scanWiFi()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                BarPopupController.shared.refreshLayout()
+            }
+        }
+    }
+
+    /// Reads the Mac's paired Bluetooth devices via IOBluetooth's
+    /// `+[IOBluetoothDevice pairedDevices]` (loaded dynamically so the app
+    /// links without the deprecated framework).
+    func refreshBluetoothDevices() {
+        guard bluetoothPower, bluetoothAvailable else {
+            pairedBluetoothDevices = []
+            return
+        }
+        guard let deviceClass = NSClassFromString("IOBluetoothDevice") as? NSObject.Type else {
+            pairedBluetoothDevices = []
+            return
+        }
+        let pairedSelector = NSSelectorFromString("pairedDevices")
+        guard deviceClass.responds(to: pairedSelector),
+              let raw = deviceClass.perform(pairedSelector)?.takeUnretainedValue() as? [NSObject] else {
+            pairedBluetoothDevices = []
+            return
+        }
+        let nameSelector = NSSelectorFromString("name")
+        let addressSelector = NSSelectorFromString("addressString")
+        let connectedSelector = NSSelectorFromString("isConnected")
+        var found: [PairedBluetoothDevice] = []
+        for device in raw {
+            let rawName = device.responds(to: nameSelector)
+                ? (device.perform(nameSelector)?.takeUnretainedValue() as? String)
+                : nil
+            let rawAddress = device.responds(to: addressSelector)
+                ? (device.perform(addressSelector)?.takeUnretainedValue() as? String)
+                : nil
+            let connected = device.responds(to: connectedSelector)
+                ? ((device.perform(connectedSelector)?.takeUnretainedValue() as? NSNumber)?.boolValue ?? false)
+                : false
+            let address = rawAddress?.isEmpty == false ? rawAddress! : UUID().uuidString
+            let name = rawName?.isEmpty == false ? rawName! : "Bluetooth device"
+            found.append(PairedBluetoothDevice(id: address, name: name, address: address, isConnected: connected))
+        }
+        pairedBluetoothDevices = found.sorted { a, b in
+            if a.isConnected != b.isConnected { return a.isConnected }
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
         }
     }
 
@@ -155,6 +434,10 @@ final class QuickSystem {
         let target: Int32 = bluetoothPower ? 0 : 1
         bluetoothSet?(target)
         bluetoothPower = target == 1
+        if target == 0 { pairedBluetoothDevices = [] }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.refresh(full: true)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self else { return }
             self.refresh()
@@ -219,6 +502,18 @@ final class QuickSystem {
         runAppleScript("tell application \"System Events\" to keystroke \"q\" using {control down, command down}")
     }
 
+    func sleepSystem() {
+        runAppleScript("tell application \"System Events\" to sleep")
+    }
+
+    func restartSystem() {
+        runAppleScript("tell application \"System Events\" to restart")
+    }
+
+    func shutDownSystem() {
+        runAppleScript("tell application \"System Events\" to shut down")
+    }
+
     /// Interactive area screenshot straight to the clipboard.
     func takeScreenshot() {
         let executable = "/usr/sbin/screencapture"
@@ -259,8 +554,13 @@ final class QuickSystem {
     }
 
     func openNetworkSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension") {
-            NSWorkspace.shared.open(url)
+        // Wi‑Fi pane first (macOS 13+), then the general Network pane.
+        let candidates = [
+            "x-apple.systempreferences:com.apple.wifi-settings-extension",
+            "x-apple.systempreferences:com.apple.Network-Settings.extension"
+        ]
+        for candidate in candidates {
+            if let url = URL(string: candidate), NSWorkspace.shared.open(url) { return }
         }
     }
 

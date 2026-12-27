@@ -1267,10 +1267,10 @@ struct QuickTogglesPopup: View {
 
     private func selectWiFiNetwork(_ network: NearbyWiFiNetwork) {
         guard quick.connectingWiFiSSID == nil else { return }
-        // Open networks join directly; secured ones ask for the password in
-        // place (macOS keeps saved Wi‑Fi passwords to itself, exactly as
-        // StableBar's WiFiJoin notes: CoreWLAN never joins with a saved one).
-        if network.isSecure {
+        // Open networks and secured networks saved in End4Mac's Keychain join
+        // in one click with zero prompts. Only a secured network with no saved
+        // password yet asks once (and remembers it after joining).
+        if network.isSecure, !quick.hasSavedWiFiPassword(for: network.ssid) {
             pendingNetwork = network.ssid
             wifiPassword = ""
         } else {
@@ -1569,9 +1569,17 @@ struct QuickTogglesPopup: View {
                     .scaleEffect(0.68)
                     .frame(width: 14, height: 14)
             } else if network.isSecure && !current {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 10))
-                    .opacity(0.5)
+                HStack(spacing: 5) {
+                    if quick.hasSavedWiFiPassword(for: network.ssid) {
+                        Image(systemName: "key.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(PopupStyle.accent.opacity(0.9))
+                            .help("Saved in End4Mac — click to switch immediately")
+                    }
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 10))
+                        .opacity(0.5)
+                }
             }
         }
         .padding(.horizontal, 6)
@@ -1597,8 +1605,28 @@ struct QuickTogglesPopup: View {
                 }
                 .buttonStyle(.plain)
                 .help(network.isSecure
-                      ? "Join \(network.ssid) (password required)"
+                      ? (quick.hasSavedWiFiPassword(for: network.ssid)
+                         ? "Join \(network.ssid) (saved — one-click switch)"
+                         : "Join \(network.ssid) (paste password once to save)")
                       : "Join \(network.ssid) (open network)")
+                .contextMenu {
+                    Button("Join \(network.ssid)") {
+                        selectWiFiNetwork(network)
+                    }
+                    if quick.hasSavedWiFiPassword(for: network.ssid) {
+                        Button("Copy Saved Password") {
+                            _ = quick.copySavedWiFiPassword(for: network.ssid)
+                        }
+                        Button("Forget Saved Password") {
+                            quick.forgetSavedWiFiPassword(for: network.ssid)
+                        }
+                    }
+                    Divider()
+                    Button("Open Wi‑Fi Settings…") {
+                        quick.openNetworkSettings()
+                        BarPopupController.shared.dismiss()
+                    }
+                }
 
                 if pendingNetwork == network.ssid {
                     VStack(alignment: .leading, spacing: 6) {
@@ -1631,6 +1659,30 @@ struct QuickTogglesPopup: View {
                                         wifiPasswordFocused = true
                                     }
                                 }
+                            Button {
+                                if let pasted = NSPasteboard.general.string(forType: .string)?
+                                    .trimmingCharacters(in: .whitespacesAndNewlines),
+                                   !pasted.isEmpty {
+                                    wifiPassword = pasted
+                                }
+                            } label: {
+                                Image(systemName: "doc.on.clipboard")
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(PopupStyle.foreground.opacity(0.85))
+                                    .frame(width: 28, height: 28)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .fill(PopupStyle.foreground.opacity(0.10))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .strokeBorder(PopupStyle.hairline, lineWidth: 0.5)
+                                    )
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .help("Paste password from clipboard")
+
                             Button {
                                 joinPendingNetwork()
                             } label: {
@@ -1673,9 +1725,9 @@ struct QuickTogglesPopup: View {
             return error
         }
         if network.isSaved {
-            return "macOS keeps saved passwords to itself, so enter it here, or join from Wi‑Fi Settings."
+            return "Copy it once from macOS Wi‑Fi Settings and paste it here — End4Mac saves it for one-click switching."
         }
-        return "Enter its password."
+        return "Enter or paste the password — saved for one-click switching."
     }
 
     @ViewBuilder

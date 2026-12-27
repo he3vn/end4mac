@@ -4,7 +4,74 @@ import CoreLocation
 import CoreWLAN
 import Foundation
 import Observation
+import Security
 import SwiftUI
+
+// MARK: - App-owned Wi-Fi password store (Keychain)
+
+/// Stores Wi-Fi passwords the user enters once inside End4Mac's own Keychain
+/// items (service `com.end4mac.shell.wifi`). Because End4Mac creates and owns
+/// these items, reading them back to switch networks requires zero prompts —
+/// no Mac password dialog and no retyping.
+private enum WiFiPasswordStore {
+    private static let service = "com.end4mac.shell.wifi"
+
+    static func save(_ password: String, for ssid: String) {
+        guard let data = password.data(using: .utf8), !password.isEmpty else { return }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: ssid
+        ]
+        let attributes: [String: Any] = [
+            kSecValueData as String: data
+        ]
+        let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            var add = query
+            add[kSecValueData as String] = data
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            SecItemAdd(add as CFDictionary, nil)
+        }
+    }
+
+    static func load(for ssid: String) -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: ssid,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func delete(for ssid: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: ssid
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+
+    /// Lists SSIDs that have a saved password without reading secret data.
+    static func savedSSIDs() -> Set<String> {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let items = result as? [[String: Any]] else { return [] }
+        return Set(items.compactMap { $0[kSecAttrAccount as String] as? String })
+    }
+}
 
 // MARK: - Quick system state (Wi‑Fi, Bluetooth, brightness, Dark Mode, mic, IP)
 
@@ -422,19 +489,25 @@ final class QuickSystem {
         }
     }
 
-    /// Joins a scanned network. `password` is nil for open networks; for
-    /// secured networks macOS checks the password and reports a wrong one.
+    /// Joins a scanned network. For open networks, joins directly. For secured
+    /// networks, automatically reuses the password saved in End4Mac's own
+    /// Keychain item (zero prompts). Only if no password is saved yet — or the
+    /// saved one stops working — does it open the inline password field.
     func connectWiFi(ssid: String, password: String?) {
         guard let box = scannedWiFiBySSID[ssid] else {
             wifiConnectError = "Scan again and pick \(ssid) from the list"
             return
         }
         guard connectingWiFiSSID == nil else { return }
-        // macOS gives apps no way to join a secured saved network with the
-        // password it stored (CoreWLAN's associate needs the passphrase, as
-        // StableBar also documents), so a secured network without a password
-        // goes straight to the inline password field.
-        if box.secure, (password ?? "").isEmpty {
+
+        let entered = (password ?? "").trimmingCharacters(in: .newlines)
+        let saved = box.secure && entered.isEmpty ? WiFiPasswordStore.load(for: ssid) : nil
+        let effectivePassword: String? = box.secure
+            ? (!entered.isEmpty ? entered : saved)
+            : nil
+        let usedSavedPassword = box.secure && entered.isEmpty && saved != nil
+
+        if box.secure, (effectivePassword ?? "").isEmpty {
             wifiConnectError = nil
             wifiFailedSSID = ssid
             return
@@ -443,16 +516,18 @@ final class QuickSystem {
         wifiConnectError = nil
         wifiFailedSSID = nil
         Task { [weak self] in
-            let typedPassword = !(password ?? "").isEmpty
             let message = await Task.detached(priority: .userInitiated) { () -> String? in
                 guard let iface = CWWiFiClient.shared().interfaces()?.first else {
                     return "Wi‑Fi interface is unavailable"
                 }
                 do {
-                    try iface.associate(to: box.network, password: password)
+                    try iface.associate(to: box.network, password: effectivePassword)
                     return nil
                 } catch {
-                    if typedPassword {
+                    if usedSavedPassword {
+                        return "Saved password didn't work. Paste the new one."
+                    }
+                    if effectivePassword != nil {
                         return "That password didn't work. Try again."
                     }
                     return error.localizedDescription
@@ -461,6 +536,9 @@ final class QuickSystem {
             guard let self else { return }
             self.connectingWiFiSSID = nil
             if let message {
+                if usedSavedPassword {
+                    WiFiPasswordStore.delete(for: ssid)
+                }
                 self.wifiConnectError = message
                 self.wifiFailedSSID = ssid
                 ShellState.shared.showToast(
@@ -469,6 +547,9 @@ final class QuickSystem {
                     icon: "wifi.exclamationmark"
                 )
             } else {
+                if box.secure, let effectivePassword, !effectivePassword.isEmpty {
+                    WiFiPasswordStore.save(effectivePassword, for: ssid)
+                }
                 self.wifiSSID = ssid
                 self.wifiConnectError = nil
                 ShellState.shared.showToast(
@@ -483,6 +564,24 @@ final class QuickSystem {
                 BarPopupController.shared.refreshLayout()
             }
         }
+    }
+
+    func hasSavedWiFiPassword(for ssid: String) -> Bool {
+        WiFiPasswordStore.load(for: ssid) != nil
+    }
+
+    func copySavedWiFiPassword(for ssid: String) -> Bool {
+        guard let password = WiFiPasswordStore.load(for: ssid), !password.isEmpty else { return false }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(password, forType: .string)
+        ShellState.shared.showToast(title: "Copied password", subtitle: ssid, icon: "doc.on.doc")
+        return true
+    }
+
+    func forgetSavedWiFiPassword(for ssid: String) {
+        WiFiPasswordStore.delete(for: ssid)
+        ShellState.shared.showToast(title: "Forgot saved password", subtitle: ssid, icon: "key.slash")
     }
 
     /// Reads the Mac's paired Bluetooth devices via IOBluetooth's

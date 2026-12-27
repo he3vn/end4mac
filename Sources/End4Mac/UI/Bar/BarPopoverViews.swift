@@ -1240,6 +1240,7 @@ struct QuickTogglesPopup: View {
     @State private var localTick = Date()
     @State private var pendingNetwork: String?
     @State private var wifiPassword = ""
+    @FocusState private var wifiPasswordFocused: Bool
 
     private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -1523,6 +1524,12 @@ struct QuickTogglesPopup: View {
         .onChange(of: quick.isScanningWiFi) { _, _ in
             refreshSoon()
         }
+        .onChange(of: pendingNetwork) { _, newValue in
+            if newValue == nil {
+                wifiPasswordFocused = false
+            }
+            refreshSoon()
+        }
         .onChange(of: quick.wifiFailedSSID) { _, newValue in
             // Wrong password: reopen the field under that network's row, as
             // StableBar does, so it can be typed again.
@@ -1614,7 +1621,16 @@ struct QuickTogglesPopup: View {
                                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                                         .strokeBorder(PopupStyle.hairline, lineWidth: 0.5)
                                 )
+                                .focused($wifiPasswordFocused)
                                 .onSubmit { joinPendingNetwork() }
+                                .onAppear {
+                                    // Focus the field and let the popup take
+                                    // keys so the password can be typed.
+                                    DispatchQueue.main.async {
+                                        BarPopupController.shared.focusForTyping()
+                                        wifiPasswordFocused = true
+                                    }
+                                }
                             Button {
                                 joinPendingNetwork()
                             } label: {

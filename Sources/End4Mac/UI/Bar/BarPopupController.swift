@@ -44,6 +44,13 @@ enum BarPopupKind: String, CaseIterable, Identifiable {
     }
 }
 
+/// Borderless panel that is allowed to become the key window, so text fields
+/// inside popups (the Wi‑Fi password) actually receive typed keys.
+private final class BarPopupPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
 /// Hosts the bar's dropdowns in their own floating panel, positioned under the
 /// bar widget that opened them. Clicking outside, pressing Escape or switching
 /// apps closes the active dropdown.
@@ -108,7 +115,7 @@ final class BarPopupController {
         let hosting = NSHostingView(rootView: root)
         hosting.frame = NSRect(x: 0, y: 0, width: width, height: kind.fallbackHeight)
 
-        let panel = NSPanel(
+        let panel = BarPopupPanel(
             contentRect: NSRect(x: 0, y: 0, width: width, height: kind.fallbackHeight),
             styleMask: [.nonactivatingPanel, .fullSizeContentView, .borderless],
             backing: .buffered,
@@ -117,7 +124,7 @@ final class BarPopupController {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        panel.becomesKeyOnlyIfNeeded = true
+        panel.becomesKeyOnlyIfNeeded = false
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.appearance = NSAppearance(named: .darkAqua)
@@ -171,6 +178,14 @@ final class BarPopupController {
                 self.isDismissing = false
             }
         })
+    }
+
+    /// Make the popup the key window and bring End4Mac forward so a text field
+    /// inside it (Wi‑Fi password) can be typed into right away.
+    func focusForTyping() {
+        guard let panel else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
     }
 
     /// Re-measure and reposition the open popup after its content changes size.
@@ -263,7 +278,11 @@ final class BarPopupController {
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil,
             queue: .main
-        ) { [weak self] _ in
+        ) { [weak self] note in
+            // Activating End4Mac itself (to type in a popup text field) must
+            // not dismiss the popup; only switching to another app does.
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            if app?.processIdentifier == ProcessInfo.processInfo.processIdentifier { return }
             Task { @MainActor in self?.dismiss() }
         }
     }

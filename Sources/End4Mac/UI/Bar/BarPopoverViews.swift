@@ -1277,6 +1277,16 @@ struct QuickTogglesPopup: View {
         quick.pairedBluetoothDevices.first(where: { $0.isConnected })?.name
     }
 
+    /// Wi‑Fi pill subtitle: the saved network's name when macOS exposes it,
+    /// otherwise "Connected"/"On" — never a misleading "Off".
+    private var wifiPillStatus: String {
+        guard quick.wifiPower else { return "Off" }
+        if let ssid = quick.wifiSSID?.trimmingCharacters(in: .whitespacesAndNewlines), !ssid.isEmpty {
+            return ssid
+        }
+        return quick.localIP.isEmpty ? "On" : "Connected"
+    }
+
     /// Signal-strength level (0…1) used by the variable-value Wi‑Fi glyph.
     private func signalLevel(_ rssi: Int) -> Double {
         let clamped = max(-95, min(-45, rssi))
@@ -1341,7 +1351,7 @@ struct QuickTogglesPopup: View {
                         QuickPill(
                             icon: quick.wifiPower ? "wifi" : "wifi.slash",
                             title: "Wi‑Fi",
-                            status: quick.wifiPower ? (quick.wifiSSID ?? "On") : "Off",
+                            status: wifiPillStatus,
                             isOn: quick.wifiPower,
                             expandable: quick.wifiPower,
                             expanded: expanded == .wifi,
@@ -1513,7 +1523,8 @@ struct QuickTogglesPopup: View {
                 .font(.system(size: 11, weight: .semibold))
                 .opacity(PopupStyle.muted)
 
-            if let ssid = quick.wifiSSID, !ssid.isEmpty {
+            let currentSSID = quick.wifiSSID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if quick.wifiPower && (!currentSSID.isEmpty || !quick.localIP.isEmpty) {
                 HStack(spacing: 8) {
                     ZStack {
                         Circle().fill(PopupStyle.accent)
@@ -1523,10 +1534,12 @@ struct QuickTogglesPopup: View {
                     }
                     .frame(width: 28, height: 28)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(ssid)
+                        Text(currentSSID.isEmpty ? "Saved network" : currentSSID)
                             .font(.system(size: 13, weight: .semibold))
                             .lineLimit(1)
-                        Text(quick.localIP.isEmpty ? "Connected" : "Connected · IP \(quick.localIP)")
+                        Text(quick.localIP.isEmpty
+                             ? "Connected"
+                             : "Connected · IP \(quick.localIP)")
                             .font(.system(size: 10.5))
                             .monospacedDigit()
                             .opacity(PopupStyle.muted)

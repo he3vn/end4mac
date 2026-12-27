@@ -230,6 +230,9 @@ final class BarPopupController {
     // MARK: - Dismissal
 
     private func installMonitors(for panel: NSPanel) {
+        // Developer hook: keep the popup open for automated screenshots even
+        // while other apps are being clicked.
+        if CommandLine.arguments.contains("--test-keep-popup") { return }
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor in self?.dismiss() }
         }

@@ -136,14 +136,16 @@ struct TopBarView: View {
             : state.userCardName
 
         return GeometryReader { geo in
-            // Every island capsule shares the same width so Left, Center and
-            // Right read as one balanced set (all three identical in size).
-            let islandWidth = min(440, max(240, (geo.size.width - 56) / 3))
+            // frame_009 proportions: the Left and Right capsules hug their
+            // content (no stretched empty space), while the Center capsule is
+            // the wide one holding the two equalizer leaders, the app strip
+            // and the second leaders (≈1/3 of the bar width, dead-center).
+            let centerWidth = min(640, max(380, geo.size.width * 0.335))
             ZStack {
             // Left and Right islands anchored to screen edges
             HStack(spacing: 0) {
                 // Left Island: [ <> ] + quick tools + Avatar/User pill
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     Button {
                         DesktopMenuController.shared.toggle(at: NSEvent.mouseLocation)
                     } label: {
@@ -172,30 +174,31 @@ struct TopBarView: View {
                         state.selectedSettingsTab = .profile
                         state.showSettingsWindow = true
                     } label: {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 7) {
                             Group {
                                 if let img = state.userCardAvatarImage {
                                     Image(nsImage: img).resizable().interpolation(.high).scaledToFill()
                                 } else {
-                                    Image(systemName: "person.fill").font(.system(size: 10))
+                                    Image(systemName: "person.fill").font(.system(size: 11))
                                 }
                             }
-                            .frame(width: 24, height: 24)
+                            .frame(width: 27, height: 27)
                             .clipShape(Circle())
 
                             VStack(alignment: .leading, spacing: -1) {
                                 Text(displayName)
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(softCreamInk)
                                     .lineLimit(1)
                                 Text(monitor.macOSVersion)
-                                    .font(.system(size: 8.5, weight: .regular))
-                                    .foregroundStyle(softCreamInk.opacity(0.68))
+                                    .font(.system(size: 9.5, weight: .regular))
+                                    .foregroundStyle(softCreamInk.opacity(0.7))
                                     .lineLimit(1)
                             }
+                            .fixedSize()
                         }
-                        .padding(.leading, 3)
-                        .padding(.trailing, 9)
+                        .padding(.leading, 3.5)
+                        .padding(.trailing, 11)
                         .padding(.vertical, 3)
                         .background(Capsule().fill(innerDarkPill))
                         .contentShape(Capsule())
@@ -204,7 +207,7 @@ struct TopBarView: View {
                     .help("Open Avatar & Profile Settings")
                 }
                 .padding(.horizontal, 5)
-                .frame(width: islandWidth, height: 36)
+                .frame(height: 36)
                 .background(Capsule().fill(islandFill))
                 .overlay(Capsule().strokeBorder(Color(red: 0.14, green: 0.11, blue: 0.09).opacity(0.85), lineWidth: 1.2))
 
@@ -305,44 +308,25 @@ struct TopBarView: View {
                     .help("Power options (Lock, Sleep, Restart, Shut Down)")
                 }
                 .padding(.horizontal, 5)
-                .frame(width: islandWidth, height: 36)
+                .frame(height: 36)
                 .background(Capsule().fill(islandFill))
                 .overlay(Capsule().strokeBorder(Color(red: 0.14, green: 0.11, blue: 0.09).opacity(0.85), lineWidth: 1.2))
             }
 
             // Center Island: mathematically dead-center on the display;
-            // BOTH left and right leaders display animated bars when audio plays.
-            HStack(spacing: 8) {
-                HStack {
-                    if monitor.hasMedia && monitor.isMediaPlaying {
-                        LeaderEqualizer(width: 82, height: 12, tint: softCreamInk.opacity(0.85))
-                    } else {
-                        DottedLeader()
-                            .frame(width: 82, height: 10)
-                            .opacity(0.85)
-                    }
-                }
-                .padding(.horizontal, 8)
-                .frame(height: 26)
-                .background(Capsule().fill(innerDarkPill))
-
-                islandsAppStrip
-
-                HStack {
-                    if monitor.hasMedia && monitor.isMediaPlaying {
-                        LeaderEqualizer(width: 82, height: 12, tint: softCreamInk.opacity(0.85))
-                    } else {
-                        DottedLeader()
-                            .frame(width: 82, height: 10)
-                            .opacity(0.85)
-                    }
-                }
-                .padding(.horizontal, 8)
-                .frame(height: 26)
-                .background(Capsule().fill(innerDarkPill))
+            // BOTH left and right leaders stretch to fill the capsule and show
+            // animated bars when audio plays (dotted leaders otherwise).
+            // The leader ("sound") pills cap out at the frame's length; extra
+            // shortcuts shrink the leaders instead of widening the capsule.
+            HStack(spacing: 4) {
+                leaderPill(tint: softCreamInk).layoutPriority(1)
+                Spacer(minLength: 0)
+                islandsAppStrip.layoutPriority(2)
+                Spacer(minLength: 0)
+                leaderPill(tint: softCreamInk).layoutPriority(1)
             }
             .padding(.horizontal, 6)
-            .frame(width: islandWidth, height: 36)
+            .frame(width: centerWidth, height: 36)
             .background(Capsule().fill(islandFill))
             .overlay(Capsule().strokeBorder(Color(red: 0.14, green: 0.11, blue: 0.09).opacity(0.85), lineWidth: 1.2))
             }
@@ -353,6 +337,35 @@ struct TopBarView: View {
         .coordinateSpace(name: "end4mac.bar")
         .contentShape(Rectangle())
         .contextMenu { barMenuItems }
+    }
+
+    /// One dotted/equalizer leader inside the Center island. Fills whatever
+    /// width is left beside the app strip so both sides stay symmetrical.
+    private func leaderPill(tint: Color) -> some View {
+        HStack(spacing: 0) {
+            if monitor.hasMedia && monitor.isMediaPlaying {
+                // Adaptive equalizer: always exactly as wide as the pill, so it
+                // shrinks with the leader pill when more shortcuts are added.
+                GeometryReader { proxy in
+                    LeaderEqualizer(
+                        width: max(20, proxy.size.width),
+                        height: 12,
+                        tint: tint.opacity(0.85)
+                    )
+                    .frame(width: proxy.size.width, height: 12)
+                }
+                .frame(height: 12)
+            } else {
+                DottedLeader()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 10)
+                    .opacity(0.85)
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: 158)
+        .frame(height: 26)
+        .background(Capsule().fill(state.widgetBackgroundColor.opacity(0.92)))
     }
 
     private func islandToolButton(_ symbol: String, tint: Color? = nil, help: String, action: @escaping () -> Void) -> some View {

@@ -290,6 +290,9 @@ final class QuickSystem {
     /// strongest BSSID per SSID, sorted by signal strength. Safe to call
     /// repeatedly (e.g. when the Wi‑Fi section is expanded or Refresh is hit).
     func scanWiFi() {
+        // One scan at a time: the popup warms the list on open and the
+        // expanded section asks again, which used to start two parallel scans.
+        guard !isScanningWiFi else { return }
         guard CWWiFiClient.shared().interfaces()?.first?.powerOn() == true else {
             nearbyWiFiNetworks = []
             isScanningWiFi = false

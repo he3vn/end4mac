@@ -4,7 +4,6 @@ import CoreLocation
 import CoreWLAN
 import Foundation
 import Observation
-import Security
 import SwiftUI
 
 // MARK: - Quick system state (Wi‑Fi, Bluetooth, brightness, Dark Mode, mic, IP)
@@ -40,33 +39,6 @@ private struct ScannedWiFiBox: @unchecked Sendable {
     let ssid: String
     let rssi: Int
     let secure: Bool
-}
-
-/// Reads a Wi‑Fi password this Mac saved, from the System keychain where
-/// macOS keeps "AirPort network password" items. macOS shows its own system
-/// prompt (Mac login / Touch ID) the first time; once allowed, the saved
-/// password is used to join without asking the person to type the Wi‑Fi
-/// password. Returns nil if the item is missing or the person declines.
-enum WiFiSavedPassword {
-    static func read(ssid: String) -> String? {
-        var keychain: SecKeychain?
-        guard SecKeychainOpen("/Library/Keychains/System.keychain", &keychain) == errSecSuccess,
-              let keychain else { return nil }
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrServer as String: "AirPort",
-            kSecAttrAccount as String: ssid,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-            kSecMatchSearchList as String: [keychain],
-            kSecUseAuthenticationUI as String: kSecUseAuthenticationUIAllow
-        ]
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data,
-              let password = String(data: data, encoding: .utf8) else { return nil }
-        return password
-    }
 }
 
 /// A Bluetooth device already paired with this Mac.
@@ -458,6 +430,15 @@ final class QuickSystem {
             return
         }
         guard connectingWiFiSSID == nil else { return }
+        // macOS gives apps no way to join a secured saved network with the
+        // password it stored (CoreWLAN's associate needs the passphrase, as
+        // StableBar also documents), so a secured network without a password
+        // goes straight to the inline password field.
+        if box.secure, (password ?? "").isEmpty {
+            wifiConnectError = nil
+            wifiFailedSSID = ssid
+            return
+        }
         connectingWiFiSSID = ssid
         wifiConnectError = nil
         wifiFailedSSID = nil
@@ -467,18 +448,8 @@ final class QuickSystem {
                 guard let iface = CWWiFiClient.shared().interfaces()?.first else {
                     return "Wi‑Fi interface is unavailable"
                 }
-                var effectivePassword = password
-                if effectivePassword == nil, box.secure {
-                    // Saved network: ask macOS for the password it stored in
-                    // the System keychain (its own system prompt once), so the
-                    // person never has to type the Wi‑Fi password themselves.
-                    effectivePassword = WiFiSavedPassword.read(ssid: ssid)
-                    if effectivePassword?.isEmpty ?? true {
-                        return "macOS didn't share the saved password for \(ssid). Enter it here to join."
-                    }
-                }
                 do {
-                    try iface.associate(to: box.network, password: effectivePassword)
+                    try iface.associate(to: box.network, password: password)
                     return nil
                 } catch {
                     if typedPassword {

@@ -28,6 +28,19 @@ clang -dynamiclib -fobjc-arc -fblocks -O2 -framework Foundation -framework CoreF
     Resources/NowPlaying/End4MacNowPlaying.m \
     -o "${FRAMEWORKS_DIR}/libEnd4MacNowPlaying.dylib"
 
-codesign --force --deep -s - "${APP_BUNDLE}"
+# Sign with a stable identity when one is available (END4MAC_SIGN_IDENTITY or
+# the first valid codesigning identity) so macOS privacy permissions such as
+# Location Services and Bluetooth stay granted across rebuilds. Ad-hoc signing
+# changes the code requirement every build and resets those permissions.
+SIGN_IDENTITY="${END4MAC_SIGN_IDENTITY:-}"
+if [ -z "${SIGN_IDENTITY}" ]; then
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
+        | awk '/valid identities/ {next} /^[[:space:]]*[0-9]+\)/ {print $2; exit}')"
+fi
+if [ -n "${SIGN_IDENTITY}" ]; then
+    codesign --force --deep -s "${SIGN_IDENTITY}" "${APP_BUNDLE}"
+else
+    codesign --force --deep -s - "${APP_BUNDLE}"
+fi
 
 echo "Built ${APP_BUNDLE}"

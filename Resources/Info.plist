@@ -27,7 +27,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>End4Mac uses your location to show local weather in the bar and weather widget. If you decline, weather falls back to your approximate IP-based location.</string>
+	<string>End4Mac uses your location to show local weather in the bar and to show the name of the Wi-Fi network you are connected to (macOS only reveals Wi-Fi names to apps with Location access). If you decline, weather falls back to your approximate IP-based location and Wi-Fi networks are listed without names.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Show and mute your microphone from the Sound popup. End4Mac records nothing.</string>
 </dict>

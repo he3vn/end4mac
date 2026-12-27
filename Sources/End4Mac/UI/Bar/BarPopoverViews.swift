@@ -1266,12 +1266,17 @@ struct QuickTogglesPopup: View {
 
     private func selectWiFiNetwork(_ network: NearbyWiFiNetwork) {
         guard quick.connectingWiFiSSID == nil else { return }
-        // One click joins: open networks associate directly, while secured ones
-        // first use the password macOS saved (the system keychain prompt) and
-        // only fall back to typing it if macOS won't share it.
-        pendingNetwork = nil
-        wifiPassword = ""
-        quick.connectWiFi(ssid: network.ssid, password: nil)
+        // Open networks join directly; secured ones ask for the password in
+        // place (macOS keeps saved Wi‑Fi passwords to itself, exactly as
+        // StableBar's WiFiJoin notes: CoreWLAN never joins with a saved one).
+        if network.isSecure {
+            pendingNetwork = network.ssid
+            wifiPassword = ""
+        } else {
+            pendingNetwork = nil
+            wifiPassword = ""
+            quick.connectWiFi(ssid: network.ssid, password: nil)
+        }
         refreshSoon()
     }
 

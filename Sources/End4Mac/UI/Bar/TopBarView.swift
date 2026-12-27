@@ -136,11 +136,8 @@ struct TopBarView: View {
             : state.userCardName
 
         return GeometryReader { geo in
-            // frame_009 proportions: the Left and Right capsules hug their
-            // content (no stretched empty space), while the Center capsule is
-            // the wide one holding the two equalizer leaders, the app strip
-            // and the second leaders (≈1/3 of the bar width, dead-center).
-            let centerWidth = min(640, max(380, geo.size.width * 0.335))
+            // frame_009 proportions: Left, Center, and Right capsules all hug
+            // their content cleanly; the Center capsule sits dead-center.
             ZStack {
             // Left and Right islands anchored to screen edges
             HStack(spacing: 0) {
@@ -313,32 +310,27 @@ struct TopBarView: View {
                 .overlay(Capsule().strokeBorder(Color(red: 0.14, green: 0.11, blue: 0.09).opacity(0.85), lineWidth: 1.2))
             }
 
-            // Center Island: mathematically dead-center on the display, laid
-            // out like frame_009 — the two leader ("sound") pills sit at the
-            // capsule's ends with the app strip snug between them. The leaders
-            // cap at the frame's length and shrink as more shortcuts are added,
-            // so no empty gap ever opens between the leaders and the apps.
-            let centerInner = centerWidth - 12
+            // Center Island: mathematically dead-center on the display and
+            // content-hugging like the left/right islands — crisp leaders
+            // (~82pt, shrinking smoothly only if many shortcuts are added) and
+            // snug 8pt icon spacing, never stretched across empty space.
+            let maxCenterWidth = min(640, max(360, geo.size.width * 0.335))
             let appCount = max(1, islandsAppCount)
             let iconSlot: CGFloat = 25
-            let baseAppWidth = CGFloat(appCount) * iconSlot
+            let appSpacing: CGFloat = 8
+            let appStripWidth = CGFloat(appCount) * iconSlot + CGFloat(max(0, appCount - 1)) * appSpacing
+            let maxLeader: CGFloat = 82
             let leaderWidth = min(
-                158,
-                max(44, (centerInner - 28 - baseAppWidth - CGFloat(max(0, appCount - 1)) * 10) / 2)
+                maxLeader,
+                max(40, (maxCenterWidth - 12 - 20 - appStripWidth) / 2)
             )
-            let appSpacing = min(
-                36,
-                max(6, (centerInner - 2 * leaderWidth - 28 - baseAppWidth) / CGFloat(max(1, appCount - 1)))
-            )
-            HStack(spacing: 0) {
+            HStack(spacing: 10) {
                 leaderPill(width: leaderWidth, tint: softCreamInk)
-                Spacer(minLength: 8).frame(maxWidth: 14)
                 islandsAppStrip(spacing: appSpacing)
-                Spacer(minLength: 8).frame(maxWidth: 14)
                 leaderPill(width: leaderWidth, tint: softCreamInk)
             }
             .padding(.horizontal, 6)
-            .frame(width: centerWidth, height: 36)
+            .frame(height: 36)
             .background(Capsule().fill(islandFill))
             .overlay(Capsule().strokeBorder(Color(red: 0.14, green: 0.11, blue: 0.09).opacity(0.85), lineWidth: 1.2))
             }

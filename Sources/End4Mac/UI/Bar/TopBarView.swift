@@ -313,17 +313,29 @@ struct TopBarView: View {
                 .overlay(Capsule().strokeBorder(Color(red: 0.14, green: 0.11, blue: 0.09).opacity(0.85), lineWidth: 1.2))
             }
 
-            // Center Island: mathematically dead-center on the display;
-            // BOTH left and right leaders stretch to fill the capsule and show
-            // animated bars when audio plays (dotted leaders otherwise).
-            // The leader ("sound") pills cap out at the frame's length; extra
-            // shortcuts shrink the leaders instead of widening the capsule.
-            HStack(spacing: 4) {
-                leaderPill(tint: softCreamInk).layoutPriority(1)
-                Spacer(minLength: 0)
-                islandsAppStrip.layoutPriority(2)
-                Spacer(minLength: 0)
-                leaderPill(tint: softCreamInk).layoutPriority(1)
+            // Center Island: mathematically dead-center on the display, laid
+            // out like frame_009 — the two leader ("sound") pills sit at the
+            // capsule's ends with the app strip snug between them. The leaders
+            // cap at the frame's length and shrink as more shortcuts are added,
+            // so no empty gap ever opens between the leaders and the apps.
+            let centerInner = centerWidth - 12
+            let appCount = max(1, islandsAppCount)
+            let iconSlot: CGFloat = 25
+            let baseAppWidth = CGFloat(appCount) * iconSlot
+            let leaderWidth = min(
+                158,
+                max(44, (centerInner - 28 - baseAppWidth - CGFloat(max(0, appCount - 1)) * 10) / 2)
+            )
+            let appSpacing = min(
+                36,
+                max(6, (centerInner - 2 * leaderWidth - 28 - baseAppWidth) / CGFloat(max(1, appCount - 1)))
+            )
+            HStack(spacing: 0) {
+                leaderPill(width: leaderWidth, tint: softCreamInk)
+                Spacer(minLength: 8).frame(maxWidth: 14)
+                islandsAppStrip(spacing: appSpacing)
+                Spacer(minLength: 8).frame(maxWidth: 14)
+                leaderPill(width: leaderWidth, tint: softCreamInk)
             }
             .padding(.horizontal, 6)
             .frame(width: centerWidth, height: 36)
@@ -339,33 +351,34 @@ struct TopBarView: View {
         .contextMenu { barMenuItems }
     }
 
-    /// One dotted/equalizer leader inside the Center island. Fills whatever
-    /// width is left beside the app strip so both sides stay symmetrical.
-    private func leaderPill(tint: Color) -> some View {
+    /// How many app icons the Center island's app strip will show.
+    private var islandsAppCount: Int {
+        let hasAppShortcuts = state.barShortcuts.contains { $0.kind == .app }
+        if hasAppShortcuts { return state.barShortcuts.count }
+        return min(9, monitor.dockApps.count)
+    }
+
+    /// One dotted/equalizer leader inside the Center island. Width is computed
+    /// from the available space so the leaders cap at the frame's length and
+    /// shrink when more shortcuts are added; the lighter warm-brown capsule
+    /// matches frame_009 (leaders lighter than the dark outer capsule).
+    private func leaderPill(width: CGFloat, tint: Color) -> some View {
         HStack(spacing: 0) {
             if monitor.hasMedia && monitor.isMediaPlaying {
-                // Adaptive equalizer: always exactly as wide as the pill, so it
-                // shrinks with the leader pill when more shortcuts are added.
-                GeometryReader { proxy in
-                    LeaderEqualizer(
-                        width: max(20, proxy.size.width),
-                        height: 12,
-                        tint: tint.opacity(0.85)
-                    )
-                    .frame(width: proxy.size.width, height: 12)
-                }
-                .frame(height: 12)
+                LeaderEqualizer(
+                    width: max(20, width - 16),
+                    height: 12,
+                    tint: tint.opacity(0.85)
+                )
+                .frame(width: max(20, width - 16), height: 12)
             } else {
                 DottedLeader()
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 10)
+                    .frame(width: max(20, width - 16), height: 10)
                     .opacity(0.85)
             }
         }
-        .padding(.horizontal, 8)
-        .frame(maxWidth: 158)
-        .frame(height: 26)
-        .background(Capsule().fill(state.widgetBackgroundColor.opacity(0.92)))
+        .frame(width: width, height: 26)
+        .background(Capsule().fill(Color(red: 0.36, green: 0.295, blue: 0.245).opacity(0.98)))
     }
 
     private func islandToolButton(_ symbol: String, tint: Color? = nil, help: String, action: @escaping () -> Void) -> some View {
@@ -381,16 +394,16 @@ struct TopBarView: View {
     }
 
     @ViewBuilder
-    private var islandsAppStrip: some View {
+    private func islandsAppStrip(spacing: CGFloat) -> some View {
         let appShortcuts = state.barShortcuts.filter { $0.kind == .app }
         if !appShortcuts.isEmpty {
-            HStack(spacing: 8) {
+            HStack(spacing: spacing) {
                 ForEach(state.barShortcuts) { shortcut in
                     shortcutItem(shortcut)
                 }
             }
         } else {
-            HStack(spacing: 8) {
+            HStack(spacing: spacing) {
                 ForEach(monitor.dockApps.prefix(9)) { app in
                     Button {
                         monitor.activateOrLaunch(bundleIdentifier: app.bundleIdentifier)

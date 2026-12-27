@@ -1,8 +1,10 @@
 import AppKit
 import CoreGraphics
+import CoreLocation
 import CoreWLAN
 import Foundation
 import Observation
+import Security
 import SwiftUI
 
 // MARK: - Quick system state (Wi‑Fi, Bluetooth, brightness, Dark Mode, mic, IP)
@@ -27,6 +29,8 @@ struct NearbyWiFiNetwork: Identifiable, Equatable {
     let rssi: Int
     let isSecure: Bool
     let isConnected: Bool
+    /// True when macOS already has this network saved (it has the password).
+    let isSaved: Bool
 }
 
 /// Wrapper so a scanned CWNetwork (NSObject, not Sendable) can travel back
@@ -38,12 +42,73 @@ private struct ScannedWiFiBox: @unchecked Sendable {
     let secure: Bool
 }
 
+/// Reads a Wi‑Fi password this Mac saved, from the System keychain where
+/// macOS keeps "AirPort network password" items. macOS shows its own system
+/// prompt (Mac login / Touch ID) the first time; once allowed, the saved
+/// password is used to join without asking the person to type the Wi‑Fi
+/// password. Returns nil if the item is missing or the person declines.
+enum WiFiSavedPassword {
+    static func read(ssid: String) -> String? {
+        var keychain: SecKeychain?
+        guard SecKeychainOpen("/Library/Keychains/System.keychain", &keychain) == errSecSuccess,
+              let keychain else { return nil }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrServer as String: "AirPort",
+            kSecAttrAccount as String: ssid,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            kSecMatchSearchList as String: [keychain],
+            kSecUseAuthenticationUI as String: kSecUseAuthenticationUIAllow
+        ]
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data,
+              let password = String(data: data, encoding: .utf8) else { return nil }
+        return password
+    }
+}
+
 /// A Bluetooth device already paired with this Mac.
 struct PairedBluetoothDevice: Identifiable, Equatable {
     let id: String
     let name: String
     let address: String
     let isConnected: Bool
+}
+
+/// macOS only gives a Wi‑Fi network's name (SSID) to apps allowed to use
+/// Location Services (since macOS 14, CoreWLAN returns nil without it).
+/// Kept alive for the whole app like StableBar's location manager: ask once,
+/// and re-read the SSID as soon as the answer changes.
+@MainActor
+final class WiFiLocationAccess: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    var onChange: (() -> Void)?
+
+    override init() {
+        super.init()
+        manager.delegate = self
+    }
+
+    var isAuthorized: Bool {
+        let status = manager.authorizationStatus
+        return status == .authorizedAlways || status == .authorized
+    }
+
+    func request() {
+        if manager.authorizationStatus == .notDetermined {
+            manager.requestWhenInUseAuthorization()
+        }
+    }
+
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        Task { @MainActor in
+            self.onChange?()
+            _ = status
+        }
+    }
 }
 
 /// Live system controls used by the bar's quick-action dots and the
@@ -56,6 +121,8 @@ final class QuickSystem {
 
     var wifiPower: Bool = true
     var wifiSSID: String?
+    /// Whether Location Services lets CoreWLAN show network names.
+    var locationAuthorized: Bool = false
     var wifiAvailable: Bool = false
     var nearbyWiFiNetworks: [NearbyWiFiNetwork] = []
     var isScanningWiFi: Bool = false
@@ -63,7 +130,10 @@ final class QuickSystem {
     /// SSID currently being joined (shows an inline spinner) and the last error.
     var connectingWiFiSSID: String?
     var wifiConnectError: String?
+    /// SSID whose join failed, so the password field shows under its row again.
+    var wifiFailedSSID: String?
     private var scannedWiFiBySSID: [String: ScannedWiFiBox] = [:]
+    private let locationAccess = WiFiLocationAccess()
 
     var bluetoothPower: Bool = true
     var bluetoothAvailable: Bool = false
@@ -130,6 +200,15 @@ final class QuickSystem {
             }
         }
 
+        // Ask for Location Services so CoreWLAN can tell us the current SSID.
+        locationAccess.onChange = { [weak self] in
+            self?.refresh(full: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                BarPopupController.shared.refreshLayout()
+            }
+        }
+        locationAccess.request()
+
         refresh(full: true)
     }
 
@@ -138,10 +217,19 @@ final class QuickSystem {
     func refresh(full: Bool = false) {
         darkMode = getDarkMode?() ?? darkMode
 
+        locationAuthorized = locationAccess.isAuthorized
         if let iface = CWWiFiClient.shared().interfaces()?.first {
             wifiAvailable = true
             wifiPower = iface.powerOn()
-            wifiSSID = iface.ssid()
+            if wifiPower {
+                if let name = iface.ssid(), !name.isEmpty {
+                    wifiSSID = name
+                } else if let last = wifiSSID, !last.isEmpty, !isStillJoined(last) {
+                    wifiSSID = nil
+                }
+            } else {
+                wifiSSID = nil
+            }
         } else {
             wifiAvailable = false
         }
@@ -162,6 +250,14 @@ final class QuickSystem {
             refreshBluetoothDevices()
             if !wifiPower { nearbyWiFiNetworks = [] }
         }
+    }
+
+    /// Whether the interface still has a link (an IP on the Wi-Fi interface),
+    /// used as a fallback when the SSID is momentarily hidden.
+    private func isStillJoined(_ ssid: String) -> Bool {
+        guard let iface = CWWiFiClient.shared().interfaces()?.first else { return false }
+        // rssiValue is 0 while the interface isn't associated on a network.
+        return iface.rssiValue() != 0 || !(Self.primaryIPv4Address() ?? "").isEmpty
     }
 
     // MARK: - Displays
@@ -279,7 +375,9 @@ final class QuickSystem {
         wifiPower = target
         if !target {
             nearbyWiFiNetworks = []
+            scannedWiFiBySSID = [:]
             isScanningWiFi = false
+            wifiFailedSSID = nil
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             self?.refresh()
@@ -306,6 +404,14 @@ final class QuickSystem {
                 guard let iface = CWWiFiClient.shared().interfaces()?.first, iface.powerOn() else {
                     return ([], [:], false)
                 }
+                // Networks macOS already knows (saved in Keychain): these can
+                // be joined without asking the user for the password again.
+                var saved: Set<String> = []
+                if let profiles = iface.configuration()?.networkProfiles {
+                    for case let profile as CWNetworkProfile in profiles {
+                        if let name = profile.ssid, !name.isEmpty { saved.insert(name) }
+                    }
+                }
                 var best: [String: ScannedWiFiBox] = [:]
                 do {
                     let found = try iface.scanForNetworks(withSSID: nil)
@@ -325,7 +431,8 @@ final class QuickSystem {
                         ssid: box.ssid,
                         rssi: box.rssi,
                         isSecure: box.secure,
-                        isConnected: false
+                        isConnected: false,
+                        isSaved: saved.contains(box.ssid)
                     )
                 }
                 .sorted { $0.rssi > $1.rssi }
@@ -353,15 +460,30 @@ final class QuickSystem {
         guard connectingWiFiSSID == nil else { return }
         connectingWiFiSSID = ssid
         wifiConnectError = nil
+        wifiFailedSSID = nil
         Task { [weak self] in
+            let typedPassword = !(password ?? "").isEmpty
             let message = await Task.detached(priority: .userInitiated) { () -> String? in
                 guard let iface = CWWiFiClient.shared().interfaces()?.first else {
                     return "Wi‑Fi interface is unavailable"
                 }
+                var effectivePassword = password
+                if effectivePassword == nil, box.secure {
+                    // Saved network: ask macOS for the password it stored in
+                    // the System keychain (its own system prompt once), so the
+                    // person never has to type the Wi‑Fi password themselves.
+                    effectivePassword = WiFiSavedPassword.read(ssid: ssid)
+                    if effectivePassword?.isEmpty ?? true {
+                        return "macOS didn't share the saved password for \(ssid). Enter it here to join."
+                    }
+                }
                 do {
-                    try iface.associate(to: box.network, password: password)
+                    try iface.associate(to: box.network, password: effectivePassword)
                     return nil
                 } catch {
+                    if typedPassword {
+                        return "That password didn't work. Try again."
+                    }
                     return error.localizedDescription
                 }
             }.value
@@ -369,6 +491,7 @@ final class QuickSystem {
             self.connectingWiFiSSID = nil
             if let message {
                 self.wifiConnectError = message
+                self.wifiFailedSSID = ssid
                 ShellState.shared.showToast(
                     title: "Couldn't join \(ssid)",
                     subtitle: message,

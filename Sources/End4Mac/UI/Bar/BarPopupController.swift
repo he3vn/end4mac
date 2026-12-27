@@ -234,7 +234,13 @@ final class BarPopupController {
         // while other apps are being clicked.
         if CommandLine.arguments.contains("--test-keep-popup") { return }
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            Task { @MainActor in self?.dismiss() }
+            Task { @MainActor in
+                // Keep the popup open while a Wi‑Fi join is in flight: the
+                // system keychain or location prompt takes the click, and the
+                // popup must still show the result (or the password field).
+                guard QuickSystem.shared.connectingWiFiSSID == nil else { return }
+                self?.dismiss()
+            }
         }
         localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             let window = event.window

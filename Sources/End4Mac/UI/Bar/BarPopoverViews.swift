@@ -1243,24 +1243,35 @@ struct QuickTogglesPopup: View {
 
     private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
-    /// "Other Networks" leaves out the network we are already joined to.
-    private var otherWiFiNetworks: [NearbyWiFiNetwork] {
-        let current = quick.wifiSSID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    /// The network this Mac is joined to, as StableBar lists it first.
+    private var joinedWiFiSSID: String {
+        quick.wifiSSID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    /// Networks this Mac saved that are in range, minus the one joined to.
+    private var knownWiFiNetworks: [NearbyWiFiNetwork] {
+        let current = joinedWiFiSSID
         return quick.nearbyWiFiNetworks
-            .filter { current.isEmpty || $0.ssid != current }
+            .filter { $0.isSaved && (current.isEmpty || $0.ssid != current) }
+            .sorted { $0.rssi > $1.rssi }
+    }
+
+    /// "Other Networks" leaves out the joined network and saved ones.
+    private var otherWiFiNetworks: [NearbyWiFiNetwork] {
+        let current = joinedWiFiSSID
+        return quick.nearbyWiFiNetworks
+            .filter { !$0.isSaved && (current.isEmpty || $0.ssid != current) }
             .sorted { $0.rssi > $1.rssi }
     }
 
     private func selectWiFiNetwork(_ network: NearbyWiFiNetwork) {
         guard quick.connectingWiFiSSID == nil else { return }
-        if network.isSecure {
-            pendingNetwork = network.ssid
-            wifiPassword = ""
-        } else {
-            pendingNetwork = nil
-            wifiPassword = ""
-            quick.connectWiFi(ssid: network.ssid, password: nil)
-        }
+        // One click joins: open networks associate directly, while secured ones
+        // first use the password macOS saved (the system keychain prompt) and
+        // only fall back to typing it if macOS won't share it.
+        pendingNetwork = nil
+        wifiPassword = ""
+        quick.connectWiFi(ssid: network.ssid, password: nil)
         refreshSoon()
     }
 
@@ -1507,6 +1518,16 @@ struct QuickTogglesPopup: View {
         .onChange(of: quick.isScanningWiFi) { _, _ in
             refreshSoon()
         }
+        .onChange(of: quick.wifiFailedSSID) { _, newValue in
+            // Wrong password: reopen the field under that network's row, as
+            // StableBar does, so it can be typed again.
+            if let ssid = newValue {
+                pendingNetwork = ssid
+                wifiPassword = ""
+                quick.wifiConnectError = nil
+                refreshSoon()
+            }
+        }
         .onReceive(ticker) { date in
             localTick = date
         }
@@ -1515,82 +1536,204 @@ struct QuickTogglesPopup: View {
     // MARK: - Wi‑Fi details
 
     @ViewBuilder
+    private func wifiRow(_ network: NearbyWiFiNetwork, current: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "wifi", variableValue: signalLevel(network.rssi))
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(current ? PopupStyle.accentText : PopupStyle.foreground)
+                .frame(width: 24, height: 24)
+                .background(
+                    Circle().fill(current ? PopupStyle.accent : PopupStyle.foreground.opacity(0.10))
+                )
+            Text(network.ssid)
+                .font(.system(size: 12.5, weight: current ? .semibold : .regular))
+                .foregroundStyle(PopupStyle.foreground)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if quick.connectingWiFiSSID == network.ssid {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(PopupStyle.foreground)
+                    .scaleEffect(0.68)
+                    .frame(width: 14, height: 14)
+            } else if network.isSecure && !current {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 10))
+                    .opacity(0.5)
+            }
+        }
+        .padding(.horizontal, 6)
+        .frame(height: 32)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Rows for a scanned network plus, under the selected one, StableBar's
+    /// inline password field (and its error, if the join failed).
+    @ViewBuilder
+    private func networkSectionRows(_ networks: [NearbyWiFiNetwork]) -> some View {
+        VStack(spacing: 2) {
+            ForEach(networks) { network in
+                Button {
+                    selectWiFiNetwork(network)
+                } label: {
+                    wifiRow(network, current: false)
+                        .background(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(PopupStyle.foreground.opacity(0.045))
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(network.isSecure
+                      ? "Join \(network.ssid) (password required)"
+                      : "Join \(network.ssid) (open network)")
+
+                if pendingNetwork == network.ssid {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(passwordPrompt(for: network))
+                            .font(.system(size: 11))
+                            .opacity(0.6)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 8) {
+                            SecureField("Password", text: $wifiPassword)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 12))
+                                .foregroundStyle(PopupStyle.foreground)
+                                .padding(.horizontal, 9)
+                                .frame(height: 28)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .fill(PopupStyle.foreground.opacity(0.10))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .strokeBorder(PopupStyle.hairline, lineWidth: 0.5)
+                                )
+                                .onSubmit { joinPendingNetwork() }
+                            Button {
+                                joinPendingNetwork()
+                            } label: {
+                                Text("Join")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(PopupStyle.accentText)
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 28)
+                                    .background(Capsule().fill(PopupStyle.accent))
+                                    .contentShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(wifiPassword.isEmpty || quick.connectingWiFiSSID != nil)
+                            .opacity(wifiPassword.isEmpty ? 0.45 : 1)
+
+                            Button {
+                                pendingNetwork = nil
+                                wifiPassword = ""
+                                refreshSoon()
+                            } label: {
+                                Text("Cancel")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .opacity(0.7)
+                                    .frame(height: 28)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.leading, 34)
+                    .padding(.trailing, 4)
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+    }
+
+    private func passwordPrompt(for network: NearbyWiFiNetwork) -> String {
+        if quick.wifiFailedSSID == network.ssid, let error = quick.wifiConnectError, !error.isEmpty {
+            return error
+        }
+        if network.isSaved {
+            return "macOS keeps saved passwords to itself, so enter it here, or join from Wi‑Fi Settings."
+        }
+        return "Enter its password."
+    }
+
+    @ViewBuilder
     private var wifiDetails: some View {
         PopupDivider()
-        VStack(alignment: .leading, spacing: 8) {
-            // My Network: the saved network this Mac is joined to right now.
-            Text("My Network")
-                .font(.system(size: 11, weight: .semibold))
-                .opacity(PopupStyle.muted)
-
-            let currentSSID = quick.wifiSSID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if quick.wifiPower && (!currentSSID.isEmpty || !quick.localIP.isEmpty) {
-                HStack(spacing: 8) {
-                    ZStack {
-                        Circle().fill(PopupStyle.accent)
+        VStack(alignment: .leading, spacing: 2) {
+            // The network joined right now, at the top — as StableBar lists it.
+            if quick.wifiPower {
+                if !joinedWiFiSSID.isEmpty {
+                    let current = NearbyWiFiNetwork(
+                        id: joinedWiFiSSID,
+                        ssid: joinedWiFiSSID,
+                        rssi: -55,
+                        isSecure: false,
+                        isConnected: true,
+                        isSaved: true
+                    )
+                    wifiRow(current, current: true)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityValue("Connected")
+                } else if !quick.localIP.isEmpty {
+                    HStack(spacing: 8) {
                         Image(systemName: "wifi")
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(PopupStyle.accentText)
-                    }
-                    .frame(width: 28, height: 28)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(currentSSID.isEmpty ? "Saved network" : currentSSID)
-                            .font(.system(size: 13, weight: .semibold))
-                            .lineLimit(1)
-                        Text(quick.localIP.isEmpty
-                             ? "Connected"
-                             : "Connected · IP \(quick.localIP)")
-                            .font(.system(size: 10.5))
-                            .monospacedDigit()
-                            .opacity(PopupStyle.muted)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 4)
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 13))
-                        .opacity(0.85)
-                        .help("Saved and connected")
-                }
-                .padding(.horizontal, 6)
-                .frame(height: 38)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(PopupStyle.foreground.opacity(0.07))
-                )
-            } else {
-                HStack(spacing: 8) {
-                    ZStack {
-                        Circle().fill(PopupStyle.foreground.opacity(0.10))
-                        Image(systemName: quick.wifiPower ? "wifi" : "wifi.slash")
-                            .font(.system(size: 12, weight: .semibold))
-                    }
-                    .frame(width: 28, height: 28)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(quick.wifiPower ? "Not connected" : "Wi‑Fi is off")
+                            .frame(width: 24, height: 24)
+                            .background(Circle().fill(PopupStyle.accent))
+                        Text("Connected")
                             .font(.system(size: 12.5, weight: .semibold))
-                            .lineLimit(1)
-                        Text(quick.wifiPower ? "Pick a network below to join it" : "Turn Wi‑Fi on to see saved networks")
-                            .font(.system(size: 10.5))
-                            .opacity(PopupStyle.muted)
-                            .lineLimit(1)
+                            .foregroundStyle(PopupStyle.foreground)
+                        Spacer(minLength: 4)
                     }
-                    Spacer(minLength: 4)
+                    .padding(.horizontal, 6)
+                    .frame(height: 32)
+                } else {
+                    wifiRow(
+                        NearbyWiFiNetwork(id: "not-connected", ssid: "Not connected", rssi: -100, isSecure: false, isConnected: false, isSaved: false),
+                        current: false
+                    )
+                    .opacity(0.6)
                 }
-                .padding(.horizontal, 6)
-                .frame(height: 38)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(PopupStyle.foreground.opacity(0.05))
-                )
+
+                if !quick.locationAuthorized && joinedWiFiSSID.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Allow End4Mac under Location Services to see the networks' names.")
+                            .font(.system(size: 11))
+                            .opacity(0.6)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        } label: {
+                            Text("Privacy Settings…")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(PopupStyle.foreground)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                }
             }
 
-            // "Other Networks" heading with scanning spinner + rescan button
+            let known = Array(knownWiFiNetworks.prefix(10))
+            if !known.isEmpty {
+                Text("Known Networks")
+                    .font(.system(size: 11, weight: .semibold))
+                    .opacity(0.6)
+                    .padding(.horizontal, 6)
+                    .padding(.top, 6)
+                networkSectionRows(known)
+            }
+
             HStack(spacing: 6) {
                 Text("Other Networks")
                     .font(.system(size: 11, weight: .semibold))
-                    .opacity(PopupStyle.muted)
+                    .opacity(0.6)
                 if quick.isScanningWiFi {
                     ProgressView()
                         .controlSize(.mini)
@@ -1599,151 +1742,27 @@ struct QuickTogglesPopup: View {
                         .frame(width: 14, height: 14)
                 }
                 Spacer(minLength: 4)
-                if !quick.isScanningWiFi {
-                    Button {
-                        pendingNetwork = nil
-                        wifiPassword = ""
-                        quick.scanWiFi()
-                        refreshSoon()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .opacity(0.6)
-                            .frame(width: 20, height: 20)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Scan for networks again")
-                }
             }
+            .padding(.horizontal, 6)
+            .padding(.top, 6)
 
-            let networks = Array(otherWiFiNetworks.prefix(10))
-            if networks.isEmpty {
+            let others = Array(otherWiFiNetworks.prefix(10))
+            if others.isEmpty {
                 Text(otherNetworksEmptyMessage)
-                    .font(.system(size: 11.5))
-                    .opacity(PopupStyle.muted)
+                    .font(.system(size: 12))
+                    .opacity(0.6)
+                    .padding(.horizontal, 6)
                     .padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                VStack(spacing: 2) {
-                    ForEach(networks) { network in
-                        Button {
-                            selectWiFiNetwork(network)
-                        } label: {
-                            HStack(spacing: 8) {
-                                ZStack {
-                                    Circle().fill(PopupStyle.foreground.opacity(0.08))
-                                    Image(systemName: "wifi", variableValue: signalLevel(network.rssi))
-                                        .font(.system(size: 11, weight: .semibold))
-                                }
-                                .frame(width: 26, height: 26)
-                                Text(network.ssid)
-                                    .font(.system(size: 12.5, weight: .medium))
-                                    .foregroundStyle(PopupStyle.foreground)
-                                    .lineLimit(1)
-                                Spacer(minLength: 4)
-                                if quick.connectingWiFiSSID == network.ssid {
-                                    ProgressView()
-                                        .controlSize(.mini)
-                                        .tint(PopupStyle.foreground)
-                                        .scaleEffect(0.68)
-                                        .frame(width: 14, height: 14)
-                                } else if network.isSecure {
-                                    Image(systemName: "lock.fill")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .opacity(0.7)
-                                }
-                            }
-                            .padding(.horizontal, 6)
-                            .frame(height: 32)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .fill(PopupStyle.foreground.opacity(0.045))
-                            )
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(network.isSecure ? "Join \(network.ssid) (password required)" : "Join \(network.ssid) (open network)")
-                    }
-                }
-            }
-
-            // Password prompt for a secured network, inline under the list.
-            if let pending = pendingNetwork {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "lock.fill")
-                            .font(.system(size: 10, weight: .semibold))
-                        Text("Password for \(pending)")
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        Button {
-                            pendingNetwork = nil
-                            wifiPassword = ""
-                            refreshSoon()
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 10, weight: .bold))
-                                .opacity(0.6)
-                                .frame(width: 20, height: 20)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help("Cancel")
-                    }
-                    HStack(spacing: 6) {
-                        SecureField("Password", text: $wifiPassword)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 12))
-                            .foregroundStyle(PopupStyle.foreground)
-                            .padding(.horizontal, 10)
-                            .frame(height: 28)
-                            .background(Capsule().fill(PopupStyle.foreground.opacity(0.08)))
-                            .overlay(Capsule().strokeBorder(PopupStyle.hairline, lineWidth: 0.5))
-                            .onSubmit { joinPendingNetwork() }
-                        Button {
-                            joinPendingNetwork()
-                        } label: {
-                            Text("Join")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(PopupStyle.accentText)
-                                .padding(.horizontal, 13)
-                                .frame(height: 28)
-                                .background(Capsule().fill(PopupStyle.accent))
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(wifiPassword.isEmpty || quick.connectingWiFiSSID != nil)
-                        .opacity(wifiPassword.isEmpty ? 0.45 : 1)
-                    }
-                    Text("macOS checks the password and saves it in your Keychain when it's right.")
-                        .font(.system(size: 10))
-                        .opacity(0.5)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(9)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(PopupStyle.foreground.opacity(0.055))
-                )
-            }
-
-            if let error = quick.wifiConnectError {
-                Text(error)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Color(red: 1.0, green: 0.55, blue: 0.5))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                networkSectionRows(others)
             }
 
             PopupSoundLink(title: "Wi‑Fi Settings…") {
                 quick.openNetworkSettings()
             }
-            .padding(.horizontal, -4)
-            .padding(.top, 1)
+            .padding(.horizontal, 2)
+            .padding(.top, 4)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

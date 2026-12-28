@@ -121,6 +121,7 @@ enum WidgetKind: String, CaseIterable, Codable, Identifiable {
     case calendar = "Calendar"
     case worldClock = "World Clock"
     case userCard = "User Card"
+    case avatar = "Avatar"
 
     var id: String { rawValue }
 
@@ -138,6 +139,7 @@ enum WidgetKind: String, CaseIterable, Codable, Identifiable {
         case .calendar: return "calendar"
         case .worldClock: return "globe"
         case .userCard: return "person.crop.circle"
+        case .avatar: return "person.crop.square"
         }
     }
 }
@@ -165,6 +167,9 @@ struct ShellPreset: Identifiable, Codable, Equatable {
     var userCardCompactStyle: Bool?
     var widgetPositions: [String: [Double]]?
     var isLocked: Bool?
+    /// Preset 3 / frame_010 "glass" layout: compact glass widgets and the
+    /// raised bottom bar. Optional so older saved presets keep decoding.
+    var glassStyle: Bool?
 }
 
 struct ToastNotification: Identifiable, Equatable {
@@ -488,6 +493,10 @@ final class ShellState {
     var userCardCompactStyle: Bool = UserDefaults.standard.bool(forKey: "end4mac.userCardCompactStyle") {
         didSet { UserDefaults.standard.set(userCardCompactStyle, forKey: "end4mac.userCardCompactStyle") }
     }
+    /// Preset 3 (frame_010): midnight glass widget layout + raised bottom bar.
+    var glassStyleEnabled: Bool = UserDefaults.standard.bool(forKey: "end4mac.glassStyleEnabled") {
+        didSet { UserDefaults.standard.set(glassStyleEnabled, forKey: "end4mac.glassStyleEnabled") }
+    }
     var weatherThumbnailPath: String? = UserDefaults.standard.string(forKey: "end4mac.weatherThumbnailPath") {
         didSet {
             if let weatherThumbnailPath {
@@ -687,6 +696,7 @@ final class ShellState {
                 }
                 p2.clockCompactStyle = true
                 p2.userCardCompactStyle = true
+                p2.glassStyle = false
                 p2.widgetPositions = Self.preset2Positions()
                 presets[idx] = p2
                 if activePresetID == "preset_2" {
@@ -694,6 +704,75 @@ final class ShellState {
                     userCardTextHex = "#EBD5C5"
                     userCardAccentHex = "#E6C7B3"
                     persistUserCard()
+                }
+                changed = true
+            }
+        }
+
+        if let idx = presets.firstIndex(where: { $0.id == "preset_3" }) {
+            let needsUpgrade = presets[idx].glassStyle != true || presets[idx].widgetPositions == nil
+            if needsUpgrade {
+                var p3 = presets[idx]
+                let wp3 = "/Users/papemalicksene/Downloads/hyprland/images/3.jpg"
+                let face3 = "/Users/papemalicksene/Downloads/hyprland/avatar/3.jpg"
+                let face2 = "/Users/papemalicksene/Downloads/hyprland/avatar/2.jpg"
+                if FileManager.default.fileExists(atPath: wp3) { p3.wallpaperPath = wp3 }
+                p3.name = "Preset 3"
+                p3.subtitle = "Glass • Midnight"
+                p3.seedHex = "#6C7FA8"
+                p3.isDark = true
+                p3.scheme = .expressive
+                p3.barStyle = .hug
+                p3.groupStyle = .no
+                p3.barPosition = .bottom
+                p3.glassStyle = true
+                p3.enabledWidgets = [.userCard, .worldClock, .imageConverter, .clock, .media, .weather, .cpu, .ram, .battery, .calendar, .avatar]
+                p3.widgetBackgroundHex = "#3F4356"
+                p3.widgetTextHex = "#ECEFF7"
+                p3.widgetAccentHex = "#D8DCEA"
+                if FileManager.default.fileExists(atPath: face3) {
+                    p3.userCardCircleImagePath = face3
+                    p3.userCardAvatarImagePath = face3
+                }
+                if FileManager.default.fileExists(atPath: face2) {
+                    p3.weatherThumbnailPath = face2
+                }
+                p3.clockCompactStyle = false
+                p3.userCardCompactStyle = false
+                p3.widgetPositions = Self.preset3Positions()
+                presets[idx] = p3
+                if activePresetID == "preset_3" {
+                    glassStyleEnabled = true
+                    barPosition = .bottom
+                    seedColorHex = p3.seedHex
+                    isDark = true
+                    scheme = .expressive
+                    barStyle = .hug
+                    enabledWidgets = Set(p3.enabledWidgets ?? [])
+                    userCardBackgroundHex = "#3F4356"
+                    userCardTextHex = "#ECEFF7"
+                    userCardAccentHex = "#D8DCEA"
+                    userCardCircleImagePath = p3.userCardCircleImagePath
+                    userCardAvatarImagePath = p3.userCardAvatarImagePath
+                    weatherThumbnailPath = p3.weatherThumbnailPath
+                    clockCompactStyle = false
+                    userCardCompactStyle = false
+                    persistUserCard()
+                    if let positions = p3.widgetPositions,
+                       let screen = NSScreen.main ?? NSScreen.screens.first {
+                        let scale = max(0.55, min(1.0, screen.frame.height / 1080.0))
+                        for (id, coords) in positions where coords.count == 2 {
+                            let x = Double(screen.frame.minX) + coords[0] * Double(scale)
+                            let top = coords[1] * Double(scale)
+                            UserDefaults.standard.set(["x": x, "top": top], forKey: "end4mac.widget.\(id)")
+                        }
+                    }
+                    if let wp = p3.wallpaperPath, FileManager.default.fileExists(atPath: wp) {
+                        customWallpaperPath = wp
+                        lastWallpaperChangeAt = Date()
+                        wallpaperRevision &+= 1
+                        recordRecentWallpaper(wp)
+                    }
                 }
                 changed = true
             }
@@ -751,6 +830,35 @@ final class ShellState {
         ]
     }
 
+    /// frame_010.jpg 1080p layout (Bottom bar + corner widgets), raised so
+    /// the user's Dock stays visible underneath. Bottom widgets sit just above
+    /// the bar, which itself sits above the Dock.
+    static func preset3Positions() -> [String: [Double]] {
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let height = Double(screen?.frame.height ?? 1080.0)
+        let scale = max(0.55, min(1.0, height / 1080.0))
+        let dockHeight = Double((screen?.visibleFrame.minY ?? 0) - (screen?.frame.minY ?? 0))
+        let barBottom = 1080.0 - (dockHeight / scale + 8.0)
+        let barTop = barBottom - 44.0
+        let capsuleBottom = barTop - 18.0
+        let capsuleTop = capsuleBottom - 108.0
+        return [
+            // top row
+            "cpu": [12, 12],
+            "ram": [152, 12],
+            "battery": [292, 12],
+            "avatar": [696, 8],
+            "weather": [848, 14],
+            "calendar": [1120, 12],
+            "media": [1488, 12],
+            // bottom cluster
+            "userCard": [18, capsuleBottom - 37.0 - 201.0],
+            "imageConverter": [1632, capsuleBottom - 4.0 - 234.0],
+            "worldClock": [758, capsuleTop],
+            "clock": [800, capsuleTop - 22.0 - 100.0]
+        ]
+    }
+
     private static var presetsFileURL: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("End4Mac", isDirectory: true)
@@ -764,7 +872,7 @@ final class ShellState {
         return [
             ShellPreset(id: "preset_1", name: "Preset 1", subtitle: "Transparent • Reference", seedHex: "#4B8B82", isDark: true, scheme: .auto, barStyle: .hug, wallpaperPath: nil),
             ShellPreset(id: "preset_2", name: "Preset 2", subtitle: "Warm", seedHex: "#C99A7E", isDark: true, scheme: .tonalSpot, barStyle: .hug, wallpaperPath: nil),
-            ShellPreset(id: "preset_3", name: "Preset 3", subtitle: "Blue", seedHex: "#5B7BB2", isDark: true, scheme: .expressive, barStyle: .hug, wallpaperPath: nil),
+            ShellPreset(id: "preset_3", name: "Preset 3", subtitle: "Glass • Midnight", seedHex: "#6C7FA8", isDark: true, scheme: .expressive, barStyle: .hug, wallpaperPath: nil, barPosition: .bottom, glassStyle: true),
             ShellPreset(id: "preset_4", name: "Preset 4", subtitle: "Rose", seedHex: "#B85D5D", isDark: true, scheme: .content, barStyle: .hug, wallpaperPath: nil),
             ShellPreset(id: "preset_5", name: "Preset 5", subtitle: "Neutral", seedHex: "#7A7F9A", isDark: true, scheme: .neutral, barStyle: .hug, wallpaperPath: nil),
             ShellPreset(id: "preset_6", name: "Preset 6", subtitle: "Fidelity", seedHex: "#6B8E78", isDark: true, scheme: .fidelity, barStyle: .hug, wallpaperPath: nil)
@@ -986,6 +1094,7 @@ final class ShellState {
             isDark = preset.isDark
             scheme = preset.scheme
             barStyle = preset.barStyle
+            glassStyleEnabled = preset.glassStyle ?? false
             if let gs = preset.groupStyle { groupStyle = gs }
             if let bp = preset.barPosition { barPosition = bp }
             if let widgets = preset.enabledWidgets {
@@ -1008,7 +1117,7 @@ final class ShellState {
 
             let resolvedPositions: [String: [Double]]? = preset.id == "preset_2"
                 ? Self.preset2Positions()
-                : preset.widgetPositions
+                : (preset.glassStyle == true ? Self.preset3Positions() : preset.widgetPositions)
             if let positions = resolvedPositions,
                let screen = NSScreen.main ?? NSScreen.screens.first {
                 let scale = max(0.55, min(1.0, screen.frame.height / 1080.0))
@@ -1080,7 +1189,8 @@ final class ShellState {
             clockCompactStyle: clockCompactStyle,
             userCardCompactStyle: userCardCompactStyle,
             widgetPositions: positions.isEmpty ? nil : positions,
-            isLocked: false
+            isLocked: false,
+            glassStyle: glassStyleEnabled
         )
     }
 
@@ -1117,6 +1227,34 @@ final class ShellState {
                 enabledWidgets.insert(kind)
             }
         }
+    }
+
+    /// On-screen design size for a desktop widget in the current style.
+    func activeDesignSize(for id: DesktopWidgetID) -> CGSize {
+        if id == .avatar { return CGSize(width: 136, height: 136) }
+        if glassStyleEnabled {
+            switch id {
+            case .userCard: return CGSize(width: 258, height: 201)
+            case .worldClock: return CGSize(width: 424, height: 108)
+            case .imageConverter: return CGSize(width: 280, height: 234)
+            case .clock: return CGSize(width: 310, height: 100)
+            case .media: return CGSize(width: 410, height: 108)
+            case .weather: return CGSize(width: 256, height: 118)
+            case .cpu, .ram, .battery: return CGSize(width: 132, height: 124)
+            case .calendar: return CGSize(width: 126, height: 126)
+            case .avatar: return CGSize(width: 136, height: 136)
+            }
+        }
+        if id == .userCard && userCardCompactStyle {
+            return CGSize(width: 276, height: 244)
+        }
+        if id == .clock && clockCompactStyle {
+            return CGSize(width: 420, height: 240)
+        }
+        if id == .weather && weatherThumbnailPath != nil {
+            return CGSize(width: 396, height: 116)
+        }
+        return id.designSize
     }
 
     func showToast(title: String, subtitle: String, icon: String = "bell.fill") {

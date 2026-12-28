@@ -54,13 +54,18 @@ final class ShellWindowManager {
     /// the person picks Bottom in Settings → Quick → Bar & Screen.
     private func barFrame(for screen: NSScreen) -> NSRect {
         let height: CGFloat = 44
-        let atBottom = ShellState.shared.barPosition == .bottom
-        return NSRect(
-            x: screen.frame.minX,
-            y: atBottom ? screen.frame.minY : screen.frame.maxY - height,
-            width: screen.frame.width,
-            height: height
-        )
+        let state = ShellState.shared
+        let atBottom = state.barPosition == .bottom
+        let y: CGFloat
+        if atBottom {
+            // Preset 3's bottom bar floats just above the Dock so both stay
+            // visible (frame_010 raised to leave room for the Dock).
+            let dockInset = max(0, screen.visibleFrame.minY - screen.frame.minY)
+            y = screen.frame.minY + (state.glassStyleEnabled ? dockInset + 8 : 0)
+        } else {
+            y = screen.frame.maxY - height
+        }
+        return NSRect(x: screen.frame.minX, y: y, width: screen.frame.width, height: height)
     }
 
     private func repositionBar() {
@@ -149,6 +154,7 @@ final class ShellWindowManager {
     private func observeBarPosition() {
         withObservationTracking {
             _ = ShellState.shared.barPosition
+            _ = ShellState.shared.glassStyleEnabled
         } onChange: { [weak self] in
             Task { @MainActor in
                 BarPopupController.shared.dismiss(animated: false)
@@ -221,16 +227,7 @@ final class ShellWindowManager {
     }
 
     private func currentDesignSize(for id: DesktopWidgetID) -> CGSize {
-        if id == .userCard, ShellState.shared.userCardCompactStyle {
-            return CGSize(width: 276, height: 244)
-        }
-        if id == .clock, ShellState.shared.clockCompactStyle {
-            return CGSize(width: 420, height: 240)
-        }
-        if id == .weather, ShellState.shared.weatherThumbnailPath != nil {
-            return CGSize(width: 396, height: 116)
-        }
-        return id.designSize
+        ShellState.shared.activeDesignSize(for: id)
     }
 
     private func applyWidgetState(animated: Bool = false) {
@@ -323,13 +320,30 @@ final class ShellWindowManager {
 
     private func resetWidgetPositions() {
         guard let screen = mainScreen ?? NSScreen.main ?? NSScreen.screens.first else { return }
+        let state = ShellState.shared
+        let presetPositions: [String: [Double]]? = state.glassStyleEnabled
+            ? ShellState.preset3Positions()
+            : (state.activePresetID == "preset_2" ? ShellState.preset2Positions() : nil)
         isPositioningPanels = true
         for id in DesktopWidgetID.allCases {
             guard let panel = widgetPanels[id] else { continue }
-            let size = panel.frame.size
-            let defaultTopLeft = CGPoint(x: screen.frame.minX + id.defaultTopLeft.x * currentScale, y: screen.frame.minY + id.defaultTopLeft.y * currentScale)
-            panel.setFrameOrigin(cocoaOrigin(topLeft: defaultTopLeft, size: size, screen: screen))
-            UserDefaults.standard.removeObject(forKey: "end4mac.widget.\(id.rawValue)")
+            let size = currentDesignSize(for: id)
+            let scaled = CGSize(width: round(size.width * currentScale), height: round(size.height * currentScale))
+            var topLeft: CGPoint
+            if let coords = presetPositions?[id.rawValue], coords.count == 2 {
+                topLeft = CGPoint(
+                    x: screen.frame.minX + coords[0] * Double(currentScale),
+                    y: screen.frame.minY + coords[1] * Double(currentScale)
+                )
+                UserDefaults.standard.set(["x": Double(topLeft.x), "top": Double(topLeft.y)], forKey: "end4mac.widget.\(id.rawValue)")
+            } else {
+                topLeft = CGPoint(
+                    x: screen.frame.minX + id.defaultTopLeft.x * currentScale,
+                    y: screen.frame.minY + id.defaultTopLeft.y * currentScale
+                )
+                UserDefaults.standard.removeObject(forKey: "end4mac.widget.\(id.rawValue)")
+            }
+            panel.setFrame(NSRect(origin: cocoaOrigin(topLeft: topLeft, size: scaled, screen: screen), size: scaled), display: true)
         }
         UserDefaults.standard.removeObject(forKey: "end4mac.panel.left")
         UserDefaults.standard.removeObject(forKey: "end4mac.panel.right")

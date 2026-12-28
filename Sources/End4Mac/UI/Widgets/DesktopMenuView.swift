@@ -348,6 +348,7 @@ private struct DesktopMenuRootView: View {
             widgetSwitch("Calendar", icon: "calendar", kind: .calendar, theme: theme)
             widgetSwitch("World Clock", icon: "globe", kind: .worldClock, theme: theme)
             widgetSwitch("User Card", icon: "person.crop.circle", kind: .userCard, theme: theme)
+            widgetSwitch("Avatar", icon: "person.crop.square", kind: .avatar, theme: theme)
         }
         .padding(12)
         .frame(width: 264)

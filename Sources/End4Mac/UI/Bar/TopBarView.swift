@@ -71,7 +71,9 @@ struct TopBarView: View {
 
     var body: some View {
         Group {
-            if state.barStyle == .islands {
+            if state.glassStyleEnabled {
+                glassBottomBar
+            } else if state.barStyle == .islands {
                 islandsPresetBar
             } else {
                 GeometryReader { geo in
@@ -420,6 +422,288 @@ struct TopBarView: View {
             }
         }
     }
+
+
+    // MARK: - Preset 3 Glass Bottom Bar (frame_010.jpg, raised above the Dock)
+
+    private var glassBottomBar: some View {
+        let ink = Color.white.opacity(0.94)
+        let softInk = Color.white.opacity(0.62)
+        let chip = Color.white.opacity(0.16)
+        let whiteChip = Color(red: 0.93, green: 0.93, blue: 0.95)
+        let darkInk = Color(red: 0.17, green: 0.18, blue: 0.22)
+        let cream = Color(red: 0.90, green: 0.89, blue: 0.87)
+        let displayName = state.userCardName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? monitor.usernameAtHost
+            : state.userCardName
+        let customStatus = state.userCardStatus.trimmingCharacters(in: .whitespacesAndNewlines)
+        let statusLine = customStatus.isEmpty
+            ? (state.statusMode == "Uptime" ? monitor.uptimeText : monitor.macOSVersion)
+            : customStatus
+
+        return HStack(spacing: 8) {
+            // Left cluster: Desktop Menu seal, quick tools, dotted leader pill
+            HStack(spacing: 5) {
+                Button {
+                    DesktopMenuController.shared.toggle(at: NSEvent.mouseLocation)
+                } label: {
+                    Image(systemName: "chevron.left.forwardslash.chevron.right")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(darkInk)
+                        .frame(width: 26, height: 26)
+                        .background(Circle().fill(whiteChip))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Desktop Menu (Wallpapers & Widgets)")
+
+                glassToolButton("camera.aperture", ink: ink, help: "Mission Control") { quick.openMissionControl() }
+                glassToolButton("music.note", ink: ink, help: "Media") { openPopup(.media) }
+                glassToolButton("square.and.pencil", ink: ink, help: "Settings") {
+                    BarPopupController.shared.dismiss(animated: false)
+                    state.showSettingsWindow = true
+                }
+                glassToolButton("photo", ink: ink, help: "Wallpapers & Presets") {
+                    DesktopMenuController.shared.toggle(at: NSEvent.mouseLocation)
+                }
+
+                glassLeaderPill(width: 136, fill: chip)
+            }
+
+            Spacer(minLength: 8)
+
+            // Center cluster: workspace, input source, date/time, profile
+            HStack(spacing: 6) {
+                Button {
+                    quick.openMissionControl()
+                } label: {
+                    HStack(spacing: 6) {
+                        ZStack {
+                            Circle().fill(whiteChip).frame(width: 20, height: 20)
+                            Image(systemName: "globe")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundStyle(darkInk)
+                        }
+                        Text("\(spaces.activeIndex)")
+                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(ink)
+                    }
+                    .padding(.leading, 4)
+                    .padding(.trailing, 10)
+                    .frame(height: 26)
+                    .background(Capsule().fill(chip))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Workspace \(spaces.activeIndex) — Mission Control")
+
+                Text(inputLanguage)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(ink)
+                    .padding(.horizontal, 9)
+                    .frame(height: 26)
+                    .background(Capsule().fill(chip))
+                    .help("Input source")
+
+                Button {
+                    openPopup(.clock)
+                } label: {
+                    HStack(spacing: 7) {
+                        Text(glassDate(now))
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .foregroundStyle(ink)
+                        Text(glassTime(now))
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(darkInk)
+                            .padding(.horizontal, 8)
+                            .frame(height: 22)
+                            .background(Capsule().fill(whiteChip))
+                    }
+                    .padding(.leading, 9)
+                    .padding(.trailing, 3)
+                    .frame(height: 26)
+                    .background(Capsule().fill(chip))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .barPopupAnchor(.clock)
+                .help("Date & time")
+
+                Button {
+                    BarPopupController.shared.dismiss(animated: false)
+                    state.selectedSettingsTab = .profile
+                    state.showSettingsWindow = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Group {
+                            if let img = state.userCardAvatarImage {
+                                Image(nsImage: img).resizable().interpolation(.high).scaledToFill()
+                            } else {
+                                Image(systemName: "person.fill").font(.system(size: 10))
+                            }
+                        }
+                        .frame(width: 21, height: 21)
+                        .clipShape(Circle())
+
+                        VStack(alignment: .leading, spacing: -1.5) {
+                            Text(displayName)
+                                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(ink)
+                                .lineLimit(1)
+                            Text(statusLine)
+                                .font(.system(size: 9, weight: .regular, design: .rounded))
+                                .foregroundStyle(softInk)
+                                .lineLimit(1)
+                        }
+                        .fixedSize()
+                    }
+                    .padding(.leading, 3)
+                    .padding(.trailing, 9)
+                    .frame(height: 26)
+                    .background(Capsule().fill(chip))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Open Avatar & Profile Settings")
+            }
+
+            Spacer(minLength: 8)
+
+            // Right cluster: leader pill, weather, battery, cream system capsule, power seal
+            HStack(spacing: 6) {
+                glassLeaderPill(width: 136, fill: chip)
+
+                Button {
+                    openPopup(.weather)
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(monitor.temperatureText)
+                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(ink)
+                        ZStack {
+                            Circle().fill(whiteChip).frame(width: 21, height: 21)
+                            Image(systemName: monitor.weatherSymbolName)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(darkInk)
+                        }
+                    }
+                    .padding(.leading, 9)
+                    .padding(.trailing, 3)
+                    .frame(height: 26)
+                    .background(Capsule().fill(chip))
+                    .contentShape(Capsule())
+                    .fixedSize()
+                }
+                .buttonStyle(.plain)
+                .barPopupAnchor(.weather)
+                .help(monitor.hasWeather ? "\(monitor.cityDisplay) • \(monitor.weatherCondition)" : "Weather")
+
+                Button {
+                    openPopup(.battery)
+                } label: {
+                    HStack(spacing: 4) {
+                        if monitor.hasBattery {
+                            BatteryCapsule(percent: monitor.batteryPercent, charging: monitor.isCharging)
+                        } else {
+                            Image(systemName: "bolt.fill")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(ink)
+                        }
+                    }
+                    .padding(.horizontal, 7)
+                    .frame(height: 26)
+                    .background(Capsule().fill(chip))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .barPopupAnchor(.battery)
+                .help("Battery • \(monitor.batteryPercent)%\(monitor.isCharging ? " • Charging" : "")")
+
+                HStack(spacing: 5) {
+                    volumeItem
+                    micItem
+                    wifiItem
+                    bluetoothItem
+                    notificationsItem
+                }
+                .foregroundStyle(darkInk)
+                .padding(.horizontal, 7)
+                .frame(height: 28)
+                .background(Capsule().fill(cream))
+
+                Button {
+                    PowerMenuPresenter.present()
+                } label: {
+                    ZStack {
+                        Image(systemName: "seal.fill")
+                            .font(.system(size: 30))
+                            .foregroundStyle(cream)
+                        Circle()
+                            .fill(darkInk.opacity(0.92))
+                            .frame(width: 21, height: 21)
+                        Image(systemName: "power")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(cream)
+                    }
+                    .frame(width: 30, height: 30)
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Power options (Lock, Sleep, Restart, Shut Down)")
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, maxHeight: 44)
+        .coordinateSpace(name: "end4mac.bar")
+        .contentShape(Rectangle())
+        .contextMenu { barMenuItems }
+    }
+
+    private func glassToolButton(_ symbol: String, ink: Color, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(ink.opacity(0.82))
+                .frame(width: 22, height: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    private func glassLeaderPill(width: CGFloat, fill: Color) -> some View {
+        HStack(spacing: 0) {
+            DottedLeader()
+                .frame(width: max(24, width - 24), height: 10)
+                .opacity(0.72)
+        }
+        .frame(width: width, height: 26)
+        .background(Capsule().fill(fill))
+        .allowsHitTesting(false)
+    }
+
+    private func glassDate(_ date: Date) -> String {
+        Self.glassDateFormatter.string(from: date)
+    }
+
+    private func glassTime(_ date: Date) -> String {
+        Self.glassTimeFormatter.string(from: date)
+    }
+
+    private static let glassDateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "EEE, dd/MM"
+        return df
+    }()
+
+    private static let glassTimeFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "HH:mm"
+        return df
+    }()
 
     // MARK: - Layout
 
@@ -1524,7 +1808,7 @@ private final class LeaderEqualizerNSView: NSView {
 /// Native context menu for the top-bar Power button (works reliably inside
 /// non-activating NSPanel without requiring Accessibility permissions).
 @MainActor
-private final class PowerMenuPresenter: NSObject {
+final class PowerMenuPresenter: NSObject {
     static let shared = PowerMenuPresenter()
 
     static func present() {

@@ -312,6 +312,9 @@ final class AudioMixer {
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var isPolling = false
     @ObservationIgnored private var playingSince: [String: Date] = [:]
+    @ObservationIgnored private var popupActive = false
+    @ObservationIgnored private var lastPollAt = Date.distantPast
+    @ObservationIgnored private var timerInterval: TimeInterval = 0
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -354,6 +357,7 @@ final class AudioMixer {
     /// app (Search, a game, a voice call, an Electron app…) shows up too once
     /// its sound has been playing continuously for a moment.
     func playingMediaApp() -> MixerState.App? {
+        if Self.isAvailable, Date().timeIntervalSince(lastPollAt) > 2.0 { poll() }
         let playing = state.apps.filter { $0.playing }
         guard !playing.isEmpty else { return nil }
         for id in Self.mediaAppOrder {
@@ -386,25 +390,43 @@ final class AudioMixer {
         return owner
     }
 
-    /// Starts following CoreAudio. Cheap enough to keep running for the app's lifetime:
-    /// it refreshes every two seconds and whenever the Sound popup opens.
+    /// Starts following CoreAudio. The poll only runs at full speed (2 s)
+    /// while the Sound popup is open or an app has a custom volume; otherwise
+    /// it idles at 12 s to keep wakeups low during long sessions. Lazy calls
+    /// from the media fallback refresh immediately when the snapshot is stale.
     func start() {
         guard Self.isAvailable else { return }
         refreshPermission()
-        if timer == nil {
-            let timer = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.poll() }
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            self.timer = timer
-        }
-        poll()
+        if lastPollAt == .distantPast { poll() }
+        updatePolling()
         // Permission might be granted in System Settings after a denial.
         if state.permission != .allowed && state.permission != .asking {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
                 Task { @MainActor in self?.refreshPermission() }
             }
         }
+    }
+
+    /// Called by the Sound popup while it is on screen: polls fast so app
+    /// rows appear immediately, then falls back to the idle cadence when closed.
+    func setPopupActive(_ active: Bool) {
+        guard Self.isAvailable else { return }
+        popupActive = active
+        if active { poll() }
+        updatePolling()
+    }
+
+    private func updatePolling() {
+        let wantsFast = popupActive || !state.settings.isEmpty
+        let interval: TimeInterval = wantsFast ? 2.0 : 12.0
+        if let timer, timerInterval == interval { return }
+        timer?.invalidate()
+        let newTimer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.poll() }
+        }
+        RunLoop.main.add(newTimer, forMode: .common)
+        timer = newTimer
+        timerInterval = interval
     }
 
     func refreshPermission() {
@@ -465,11 +487,16 @@ final class AudioMixer {
     private func poll() {
         guard Self.isAvailable, !isPolling else { return }
         isPolling = true
-        defer { isPolling = false }
+        defer {
+            isPolling = false
+            lastPollAt = Date()
+        }
+        var next = state
+        var effects: [MixerState.Effect] = []
         if let preflight = MixerPrivateAPI.accessPreflight, state.permission != .asking {
             let answer = preflight(Self.service as CFString, nil)
             let observed = answer == 0 ? MixerState.Permission.allowed : answer == 1 ? .denied : .unknown
-            if observed != state.permission { perform(state.handle(.permissionChecked(observed))) }
+            if observed != state.permission { effects += next.handle(.permissionChecked(observed)) }
         }
         let clients: [MixerState.Client]
         if #available(macOS 14.2, *) {
@@ -478,7 +505,8 @@ final class AudioMixer {
             clients = []
         }
         var running: [String: String] = [:]
-        for app in NSWorkspace.shared.runningApplications {
+        let runningApps = NSWorkspace.shared.runningApplications
+        for app in runningApps {
             guard let id = app.bundleIdentifier else { continue }
             // Regular apps, plus the everyday audio/browser apps even when macOS
             // reports their activation policy oddly (Safari can show up as
@@ -486,10 +514,17 @@ final class AudioMixer {
             guard app.activationPolicy == .regular || Self.userAudioApps.contains(id) else { continue }
             running[id] = app.localizedName ?? id
         }
-        perform(state.handle(.processesChanged(clients, apps: running)))
-        updatePlayingSince()
+        effects += next.handle(.processesChanged(clients, apps: running))
         let (outputs, defaultOutput) = Self.readOutputs()
-        perform(state.handle(.outputsChanged(outputs, defaultOutput: defaultOutput)))
+        effects += next.handle(.outputsChanged(outputs, defaultOutput: defaultOutput))
+        // Publish only when something actually changed: assigning an equal
+        // state every two seconds used to invalidate every observer (and
+        // spin SwiftUI) even while the audio layout stayed identical.
+        if next != state {
+            state = next
+            updatePlayingSince()
+        }
+        perform(effects)
     }
 
     @available(macOS 14.2, *)
@@ -592,6 +627,7 @@ final class AudioMixer {
                 onTaps(failing: state.taps[id].map { (id, $0) }) { try $0.byApp[id]?.setPlaying(playing) }
             }
         }
+        updatePolling()
     }
 
     /// Runs `work` on the taps after the work before it, off the main actor.

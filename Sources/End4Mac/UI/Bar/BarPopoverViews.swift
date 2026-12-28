@@ -647,7 +647,10 @@ struct SoundPopup: View {
         .padding(.vertical, PopupStyle.vPad)
         .onAppear {
             quick.refresh(full: true)
-            mixer.start()
+            mixer.setPopupActive(true)
+        }
+        .onDisappear {
+            mixer.setPopupActive(false)
         }
         .onChange(of: mixer.state.permission) { _, _ in
             BarPopupController.shared.refreshLayout()

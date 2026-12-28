@@ -48,7 +48,7 @@ struct TopBarView: View {
     @State private var hoveredItem: BarItemID?
     @State private var draggingItem: BarItemID?
 
-    private let timer = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
+    private let timer = Timer.publish(every: 20, on: .main, in: .common).autoconnect()
 
     private let barInk = Color.white.opacity(0.96)
     private let barMuted = Color.white.opacity(0.62)

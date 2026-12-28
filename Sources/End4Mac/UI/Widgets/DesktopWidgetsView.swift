@@ -155,7 +155,15 @@ struct DesktopWidgetPanelView: View {
     @State private var panelWindow: NSWindow?
     @State private var dragStartOrigin: CGPoint?
     @State private var dragStartMouse: CGPoint?
-    private let clockTimer = Timer.publish(every: 10, on: .main, in: .common).autoconnect()
+    private let clockTimer = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
+    /// Only widgets that display a live clock need the minute tick; the other
+    /// panels stay completely idle (no per-widget timer wakeups).
+    private var needsClockTick: Bool {
+        switch id {
+        case .clock, .worldClock, .calendar, .userCard: return true
+        default: return false
+        }
+    }
 
     var body: some View {
         let theme = state.theme
@@ -179,7 +187,13 @@ struct DesktopWidgetPanelView: View {
                 }
             }
             .highPriorityGesture(widgetDragGesture, including: state.lockWidgetPositions ? .none : .all)
-            .onReceive(clockTimer) { now = $0 }
+            .onReceive(clockTimer) { date in
+                guard needsClockTick else { return }
+                let cal = Calendar.current
+                if !cal.isDate(date, equalTo: now, toGranularity: .minute) {
+                    now = date
+                }
+            }
     }
 
     /// Dragging anywhere on an unlocked widget moves its panel by the drag

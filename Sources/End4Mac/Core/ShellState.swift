@@ -896,13 +896,21 @@ final class ShellState {
 
     // MARK: - User card personalisation
 
-    private static var imageCache: [String: NSImage] = [:]
+    private static let imageCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 12
+        return cache
+    }()
+
+    static func clearImageCache() {
+        imageCache.removeAllObjects()
+    }
 
     static func cachedImage(at path: String) -> NSImage? {
-        if let hit = imageCache[path] { return hit }
+        let key = path as NSString
+        if let hit = imageCache.object(forKey: key) { return hit }
         guard let image = NSImage(contentsOfFile: path) else { return nil }
-        if imageCache.count > 16 { imageCache.removeAll(keepingCapacity: true) }
-        imageCache[path] = image
+        imageCache.setObject(image, forKey: key, cost: 1)
         return image
     }
 

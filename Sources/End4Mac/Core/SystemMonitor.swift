@@ -75,11 +75,11 @@ final class SystemMonitor {
     var batteryCondition: String = "Normal"
 
     private var statsTimer: Timer?
-    private var mediaTimer: Timer?
     private var prevCPUInfo: host_cpu_load_info?
     private var iconCache: [String: NSImage] = [:]
     private var isFetchingMedia = false
     private var mediaRequestGeneration = 0
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
 
     private init() {
         refreshResources()
@@ -98,6 +98,21 @@ final class SystemMonitor {
             self?.applyWeather(snapshot)
         }
         WeatherService.shared.start()
+        observeMemoryPressure()
+    }
+
+    /// System memory pressure (or a critical warning): drop cached images and
+    /// hand free allocator pages back so End4Mac stays lean after long sessions.
+    private func observeMemoryPressure() {
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility))
+        source.setEventHandler {
+            Task { @MainActor in
+                ShellState.clearImageCache()
+                _ = malloc_zone_pressure_relief(nil, 0)
+            }
+        }
+        source.resume()
+        memoryPressureSource = source
     }
 
     var cityDisplay: String {
@@ -134,9 +149,11 @@ final class SystemMonitor {
     private func startTimers() {
         // CPU/RAM/battery/uptime/volume are cheap Mach + CoreAudio calls.
         var tickCount = 0
-        statsTimer = Timer.scheduledTimer(withTimeInterval: 4.0, repeats: true) { [weak self] _ in
+        statsTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
             tickCount += 1
-            let refreshQuick = (tickCount % 3 == 0)
+            let refreshQuick = (tickCount % 4 == 0)
+            let refreshTheme = (tickCount % 4 == 0)
+            let trimMemory = (tickCount % 120 == 0)
             Task { @MainActor in
                 self?.refreshResources()
                 self?.refreshVolume()
@@ -145,14 +162,21 @@ final class SystemMonitor {
                 }
                 NowPlayingHelper.shared.ensureRunning()
                 // Automatic appearance: follows macOS Light/Dark (and a
-                // changed desktop wallpaper) without any extra timer.
-                ShellState.shared.applyAutomaticTheme()
-            }
-        }
-        // MediaRemote callbacks update live as playback changes; this is only a heartbeat.
-        mediaTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.refreshNowPlaying()
+                // changed desktop wallpaper) without any extra timer. Only
+                // poll the system wallpaper when Automatic is actually on.
+                if refreshTheme, ShellState.shared.automaticTheme {
+                    ShellState.shared.applyAutomaticTheme()
+                }
+                // While the perl helper is active it pushes every change itself;
+                // only poll in-process when the helper isn't available.
+                if !NowPlayingHelper.shared.isActive {
+                    self?.refreshNowPlaying()
+                }
+                // Every ~10 minutes hand free pages back to the system so RSS
+                // doesn't creep up over very long sessions.
+                if trimMemory {
+                    _ = malloc_zone_pressure_relief(nil, 0)
+                }
             }
         }
         refreshNowPlaying()
@@ -176,18 +200,24 @@ final class SystemMonitor {
     }
 
     func refreshResources() {
-        cpuPercent = readCPUUsage()
-        ramPercent = readRAMUsage()
+        // Assign only changed fields: every @Observable setter invalidates
+        // the bar and all widgets observing the monitor, so unchanged values
+        // (battery, RAM, uptime for most of a minute…) should stay quiet.
+        let cpu = readCPUUsage()
+        if cpuPercent != cpu { cpuPercent = cpu }
+        let ram = readRAMUsage()
+        if ramPercent != ram { ramPercent = ram }
         let battery = readBattery()
-        batteryPercent = battery.percent
-        isCharging = battery.charging
-        hasBattery = battery.hasBattery
-        batteryMinutesToEmpty = battery.toEmpty
-        batteryMinutesToFull = battery.toFull
-        batteryOnAC = battery.onAC
-        batteryCondition = battery.condition
+        if batteryPercent != battery.percent { batteryPercent = battery.percent }
+        if isCharging != battery.charging { isCharging = battery.charging }
+        if hasBattery != battery.hasBattery { hasBattery = battery.hasBattery }
+        if batteryMinutesToEmpty != battery.toEmpty { batteryMinutesToEmpty = battery.toEmpty }
+        if batteryMinutesToFull != battery.toFull { batteryMinutesToFull = battery.toFull }
+        if batteryOnAC != battery.onAC { batteryOnAC = battery.onAC }
+        if batteryCondition != battery.condition { batteryCondition = battery.condition }
 
-        uptimeText = Self.formatUptime(Int(Date().timeIntervalSince1970 - Self.bootTime()))
+        let uptime = Self.formatUptime(Int(Date().timeIntervalSince1970 - Self.bootTime()))
+        if uptimeText != uptime { uptimeText = uptime }
     }
 
     /// Seconds since the Mac booted, from `kern.boottime` — the same
@@ -220,9 +250,10 @@ final class SystemMonitor {
 
     func refreshVolume() {
         let output = AudioControl.readOutput()
-        volumePercent = output.volume
-        isMuted = output.muted
-        micMuted = AudioControl.readInputMuted()
+        if volumePercent != output.volume { volumePercent = output.volume }
+        if isMuted != output.muted { isMuted = output.muted }
+        let mic = AudioControl.readInputMuted()
+        if micMuted != mic { micMuted = mic }
     }
 
     func setVolume(_ percent: Int) {
@@ -271,21 +302,23 @@ final class SystemMonitor {
             return fallback
         }()
         if let info = resolved, !info.title.isEmpty {
-            mediaTitle = info.title
-            mediaArtist = info.artist.isEmpty ? "Unknown artist" : info.artist
-            mediaAlbum = info.album
-            hasMedia = true
-            isMediaPlaying = info.isPlaying
-            mediaApp = info.appName
-            mediaBundleID = info.bundleID
-            mediaElapsed = info.elapsed
-            mediaDuration = info.duration
-            mediaUpdatedAt = Date()
+            let artist = info.artist.isEmpty ? "Unknown artist" : info.artist
+            if mediaTitle != info.title { mediaTitle = info.title }
+            if mediaArtist != artist { mediaArtist = artist }
+            if mediaAlbum != info.album { mediaAlbum = info.album }
+            if !hasMedia { hasMedia = true }
+            if isMediaPlaying != info.isPlaying { isMediaPlaying = info.isPlaying }
+            if mediaApp != info.appName { mediaApp = info.appName }
+            if mediaBundleID != info.bundleID { mediaBundleID = info.bundleID }
+            let elapsedChanged = mediaElapsed != info.elapsed
+            if elapsedChanged { mediaElapsed = info.elapsed }
+            if mediaDuration != info.duration { mediaDuration = info.duration }
+            if elapsedChanged { mediaUpdatedAt = Date() }
             if mediaArtworkData != info.artworkData {
                 mediaArtworkData = info.artworkData
                 mediaArtwork = info.artworkData.flatMap { NSImage(data: $0) }
             }
-        } else {
+        } else if hasMedia || mediaArtwork != nil || !mediaTitle.isEmpty {
             mediaTitle = ""
             mediaArtist = ""
             mediaAlbum = ""
@@ -379,7 +412,7 @@ final class SystemMonitor {
         NowPlayingController.toggleRepeat()
     }
 
-    private func scheduleMediaRefresh() {
+    func scheduleMediaRefresh() {
         isFetchingMedia = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
             Task { @MainActor in self?.refreshNowPlaying() }
@@ -439,7 +472,11 @@ final class SystemMonitor {
             if items.count >= 18 { break }
         }
 
-        dockApps = items
+        let changed = items.count != dockApps.count || zip(items, dockApps).contains { new, old in
+            new.id != old.id || new.name != old.name || new.isRunning != old.isRunning
+                || new.isActive != old.isActive || new.icon !== old.icon
+        }
+        if changed { dockApps = items }
     }
 
     func activateOrLaunch(bundleIdentifier: String) {

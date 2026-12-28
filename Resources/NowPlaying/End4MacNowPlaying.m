@@ -223,7 +223,11 @@ __attribute__((visibility("default"))) void end4mac_now_playing_watch(void) {
     dispatch_source_set_event_handler(timer, ^{
         // End4Mac went away: don't linger as an orphan.
         if (getppid() == 1) exit(0);
-        if (gHasState) MRRead();
+        // Only the playback position moves on its own, and only while playing.
+        // Paused or idle changes (track, app, play state, commands) are pushed
+        // by MediaRemote's notifications above, so idle sessions don't wake
+        // MediaRemote once a second for an answer that cannot have changed.
+        if (gHasState && gPlaying) MRRead();
     });
     dispatch_resume(timer);
 

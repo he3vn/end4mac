@@ -598,22 +598,34 @@ struct TopBarView: View {
                 } label: {
                     HStack(spacing: 2) {
                         if monitor.hasBattery {
-                            Text("\(monitor.batteryPercent)")
-                                .font(GlassFont.rubik(13.0, .bold))
-                                .foregroundStyle(darkInk.opacity(0.86))
-                                .frame(width: 23, height: 20)
-                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(whiteChip))
+                            let pct = max(0, min(100, monitor.batteryPercent))
+                            let pillW: CGFloat = 32
+                            let pillH: CGFloat = 20
+                            ZStack(alignment: .leading) {
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(whiteChip.opacity(0.32))
+                                Rectangle()
+                                    .fill(whiteChip)
+                                    .frame(width: max(4, pillW * CGFloat(pct) / 100.0))
+                                Text("\(pct)")
+                                    .font(GlassFont.rubik(12.5, .bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(darkInk.opacity(0.90))
+                                    .frame(width: pillW, height: pillH, alignment: .center)
+                            }
+                            .frame(width: pillW, height: pillH)
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                             RoundedRectangle(cornerRadius: 1.2, style: .continuous)
                                 .fill(whiteChip.opacity(monitor.isCharging ? 1.0 : 0.72))
                                 .frame(width: 3, height: 8)
-                                .padding(.leading, 1)
                         } else {
                             Image(systemName: "bolt.fill")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(ink)
                         }
                     }
-                    .frame(width: 36, height: 32)
+                    .padding(.horizontal, 6)
+                    .frame(height: 32)
                     .background(Capsule().fill(chip))
                     .contentShape(Capsule())
                 }

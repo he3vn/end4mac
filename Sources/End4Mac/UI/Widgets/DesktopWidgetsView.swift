@@ -1926,11 +1926,10 @@ private struct GlassCalendarTileWidget: View {
             ZStack {
                 GlassPalette.card
                 Text(dayText)
-                    .font(.system(size: 63, weight: .bold, design: .rounded))
+                    .font(.system(size: 60, weight: .heavy, design: .rounded))
                     .foregroundStyle(Color(red: 230.0 / 255, green: 235.0 / 255, blue: 249.0 / 255))
                     .fixedSize()
-                    .scaleEffect(x: 0.855, anchor: .center)
-                    .offset(x: 4.5, y: -5)
+                    .offset(x: 1, y: -5)
             }
             .frame(height: 78)
         }

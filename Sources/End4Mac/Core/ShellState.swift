@@ -782,6 +782,19 @@ final class ShellState {
             }
         }
 
+        // Preset 3 avatar widget grew from 118 to 132pt beside the weather
+        // card; move existing saved positions once so it keeps its gap.
+        if activePresetID == "preset_3", !UserDefaults.standard.bool(forKey: "end4mac.preset3AvatarLarge") {
+            UserDefaults.standard.set(true, forKey: "end4mac.preset3AvatarLarge")
+            let screen = NSScreen.main ?? NSScreen.screens.first
+            let scale = max(0.55, min(1.0, (screen?.frame.height ?? 1080.0) / 1080.0))
+            let minX = Double(screen?.frame.minX ?? 0)
+            if let saved = UserDefaults.standard.dictionary(forKey: "end4mac.widget.avatar"),
+               let x = saved["x"] as? Double, abs(x - (minX + 696.0 * Double(scale))) < 6 {
+                UserDefaults.standard.set(["x": minX + 682.0 * Double(scale), "top": 6.0 * Double(scale)], forKey: "end4mac.widget.avatar")
+            }
+        }
+
         if changed {
             persistPresets()
         }
@@ -849,7 +862,7 @@ final class ShellState {
             "cpu": [12, 12],
             "ram": [156, 12],
             "battery": [300, 12],
-            "avatar": [696, 14],
+            "avatar": [682, 6],
             "weather": [828, 12],
             "calendar": [1105, 12],
             "media": [1488, 12],
@@ -858,7 +871,7 @@ final class ShellState {
             "userCard": [12, barTop - 21.0 - 215.0],
             "imageConverter": [1620, barTop - 16.0 - 251.0],
             "worldClock": [758, barTop - 18.0 - 117.0],
-            "clock": [758, barTop - 18.0 - 117.0 - 134.0]
+            "clock": [764, barTop - 18.0 - 117.0 - 134.0]
         ]
     }
 
@@ -1243,21 +1256,21 @@ final class ShellState {
 
     /// On-screen design size for a desktop widget in the current style.
     func activeDesignSize(for id: DesktopWidgetID) -> CGSize {
-        if id == .avatar { return CGSize(width: 118, height: 118) }
         if glassStyleEnabled {
             // Measured 1:1 from frame_010.jpg at 1920x1080.
             switch id {
             case .userCard: return CGSize(width: 271, height: 215)
             case .worldClock: return CGSize(width: 416, height: 117)
             case .imageConverter: return CGSize(width: 277, height: 251)
-            case .clock: return CGSize(width: 310, height: 150)
+            case .clock: return CGSize(width: 380, height: 150)
             case .media: return CGSize(width: 416, height: 118)
             case .weather: return CGSize(width: 274, height: 118)
             case .cpu, .ram, .battery: return CGSize(width: 132, height: 120)
             case .calendar: return CGSize(width: 148, height: 120)
-            case .avatar: return CGSize(width: 118, height: 118)
+            case .avatar: return CGSize(width: 132, height: 132)
             }
         }
+        if id == .avatar { return CGSize(width: 118, height: 118) }
         if id == .userCard && userCardCompactStyle {
             return CGSize(width: 276, height: 244)
         }

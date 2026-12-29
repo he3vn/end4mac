@@ -774,12 +774,12 @@ private struct ImageConverterWidget: View {
         let secondary = Color(red: 0.72, green: 0.74, blue: 0.80)
         return VStack(spacing: 0) {
             Text("PNG JPG WEBP AVIF BMP PDF TIFF")
-                .font(GlassFont.rubik(14.0, .regular))
+                .font(GlassFont.rubik(14.2, .regular))
                 .tracking(0.2)
-                .foregroundStyle(secondary.opacity(0.24))
+                .foregroundStyle(secondary.opacity(0.40))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.top, 19)
+                .padding(.top, 18)
 
             ZStack {
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -1679,18 +1679,21 @@ private struct GlassBigClockWidget: View {
     var body: some View {
         // No card: crisp Rubik numerals floating straight on the wallpaper,
         // with the date cleanly below them (no overlap).
-        VStack(spacing: 2) {
+        VStack(spacing: -2) {
             Text(Self.timeFormatter.string(from: now))
-                .font(GlassFont.rubik(86, .bold))
-                .foregroundStyle(Color.white.opacity(0.82))
-                .shadow(color: Color.black.opacity(0.32), radius: 10, x: 0, y: 2)
+                .font(GlassFont.rubik(94, .black))
+                .foregroundStyle(Color.white.opacity(0.86))
+                .shadow(color: Color.black.opacity(0.30), radius: 9, x: 0, y: 2)
                 .fixedSize()
+                .scaleEffect(x: 1.05, y: 1, anchor: .center)
+                .frame(height: 86)
             Text(Self.dateFormatter.string(from: now))
-                .font(GlassFont.rubik(15.5, .medium))
-                .foregroundStyle(Color.white.opacity(0.76))
-                .shadow(color: Color.black.opacity(0.55), radius: 6, x: 0, y: 1)
+                .font(GlassFont.rubik(17, .regular))
+                .foregroundStyle(Color.white.opacity(0.82))
+                .shadow(color: Color.black.opacity(0.50), radius: 6, x: 0, y: 1)
         }
-        .frame(width: 416, alignment: .center)
+        .frame(width: 380, alignment: .center)
+        .offset(y: 9)
     }
 
     private static let timeFormatter: DateFormatter = {
@@ -1903,26 +1906,30 @@ private struct GlassCalendarTileWidget: View {
     let now: Date
 
     var body: some View {
-        let ink = GlassPalette.ink
         let dayText = Self.dayFormatter.string(from: now)
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
-                GlassLabel(Self.headerFormatter.string(from: now).uppercased(), size: 15.5, weight: .medium, scale: 0.96, color: Color(red: 0.17, green: 0.18, blue: 0.23).opacity(0.90))
-                    .offset(y: -2.0)
+                // Preset 1's rounded system face, recoloured for the glass tile.
+                Text(Self.headerFormatter.string(from: now).uppercased())
+                    .font(.system(size: 16.2, weight: .semibold, design: .rounded))
+                    .tracking(0.25)
+                    .foregroundStyle(Color(red: 0.168, green: 0.180, blue: 0.240).opacity(0.92))
+                    .offset(x: 2.5, y: -2.6)
                 Spacer(minLength: 0)
             }
             .frame(height: 42)
             .background(Color(red: 185.0 / 255, green: 186.0 / 255, blue: 203.0 / 255))
-            Text(dayText)
-                .font(GlassFont.rubik(82, .bold))
-                .foregroundStyle(ink.opacity(0.92))
-                .fixedSize()
-                .scaleEffect(x: 0.62, anchor: .center)
-                .frame(width: GlassFont.width(dayText, 82, .bold) * 0.62, height: 78)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(GlassPalette.card)
-                .offset(x: 3.5, y: 3.5)
+            ZStack {
+                GlassPalette.card
+                Text(dayText)
+                    .font(.system(size: 63, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color(red: 230.0 / 255, green: 235.0 / 255, blue: 249.0 / 255))
+                    .fixedSize()
+                    .scaleEffect(x: 0.855, anchor: .center)
+                    .offset(x: 4.5, y: -5)
+            }
+            .frame(height: 78)
         }
         .frame(width: 148, height: 120)
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
@@ -1956,25 +1963,27 @@ private struct GlassAvatarWidget: View {
     }
 
     var body: some View {
+        let side: CGFloat = state.glassStyleEnabled ? 132 : 118
+        let radius = side * 0.235
         ZStack {
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(GlassPalette.card)
             if let image {
                 Image(nsImage: image)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFill()
-                    .frame(width: 118, height: 118)
-                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .frame(width: side, height: side)
+                    .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             } else {
                 Image(systemName: "person.crop.square.fill")
                     .font(.system(size: 42))
                     .foregroundStyle(GlassPalette.ink.opacity(0.8))
             }
         }
-        .frame(width: 118, height: 118)
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .onTapGesture {
             state.showSettingsWindow = true
         }

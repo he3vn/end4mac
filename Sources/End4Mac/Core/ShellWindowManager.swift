@@ -37,9 +37,12 @@ final class ShellWindowManager {
     private func setupBarPanel() {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         let barFrame = barFrame(for: screen)
-        let panel = makePanel(frame: barFrame, level: NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1))
-        // Show on every regular Desktop, but never float over a full-screen
-        // app: the bar overlays only the desktop Spaces it belongs to.
+        // The bar lives on the desktop background layer with the widgets:
+        // behind every app window (never floating on top of them), but above
+        // the wallpaper, on every regular Desktop Space.
+        let panel = makePanel(frame: barFrame, level: NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 2))
+        // Never float over a full-screen app: the bar overlays only the
+        // desktop Spaces it belongs to.
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
         panel.isMovableByWindowBackground = false
         panel.hidesOnDeactivate = false

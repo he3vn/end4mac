@@ -1682,14 +1682,16 @@ private struct GlassBigClockWidget: View {
         ZStack(alignment: .top) {
             Text(Self.timeFormatter.string(from: now))
                 .font(GlassFont.rubik(96, .heavy))
-                .foregroundStyle(Color.white.opacity(0.78))
+                .foregroundStyle(Color.white.opacity(0.76))
+                .shadow(color: Color.black.opacity(0.28), radius: 10, x: 0, y: 2)
                 .fixedSize()
                 .scaleEffect(x: 1.115, y: 1, anchor: .center)
                 .offset(x: -11, y: 0)
             Text(Self.dateFormatter.string(from: now))
-                .font(GlassFont.rubik(16.4, .regular))
-                .foregroundStyle(Color.white.opacity(0.50))
-                .offset(y: 100)
+                .font(GlassFont.rubik(16.4, .medium))
+                .foregroundStyle(Color.white.opacity(0.72))
+                .shadow(color: Color.black.opacity(0.55), radius: 6, x: 0, y: 1)
+                .offset(y: 98)
         }
         .frame(width: 310, height: 150, alignment: .top)
     }

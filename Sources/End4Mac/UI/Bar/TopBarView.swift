@@ -741,7 +741,12 @@ struct TopBarView: View {
                 .opacity(0.78)
         }
         .frame(width: width, height: height)
-        .background(Capsule().fill(fill))
+        .background(
+            ZStack {
+                Capsule().fill(Color(red: 0.14, green: 0.16, blue: 0.22).opacity(0.52))
+                Capsule().fill(fill)
+            }
+        )
         .allowsHitTesting(false)
     }
 

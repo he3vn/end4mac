@@ -430,7 +430,7 @@ struct TopBarView: View {
         // Palette sampled straight from frame_010.jpg.
         let ink = Color(red: 226.0 / 255, green: 228.0 / 255, blue: 236.0 / 255)
         let softInk = Color(red: 0.72, green: 0.74, blue: 0.80)
-        let chip = Color.white.opacity(0.145)
+        let chip = Color(red: 78.0 / 255, green: 82.0 / 255, blue: 95.0 / 255).opacity(0.90)
         let whiteChip = Color(red: 191.0 / 255, green: 193.0 / 255, blue: 209.0 / 255)
         let darkInk = Color(red: 0.16, green: 0.17, blue: 0.22)
         let isPreset3 = state.activePresetID == "preset_3"
@@ -449,13 +449,6 @@ struct TopBarView: View {
         let statusLine = isPreset3 ? "CachyOS" : (customStatus.isEmpty ? osLabel : customStatus)
 
         return ZStack {
-            // Full-width dark bar backdrop behind every item (as in frame_010).
-            ZStack {
-                VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
-                Color(red: 0.095, green: 0.10, blue: 0.112).opacity(0.84)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
             // Left cluster: Desktop Menu disc, quick tools, dotted leader pill
             HStack(spacing: 0) {
                 Button {

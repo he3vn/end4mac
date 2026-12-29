@@ -829,7 +829,7 @@ private struct ImageConverterWidget: View {
 
             HStack(spacing: 0) {
                 Text("Convert to:")
-                    .font(GlassFont.rubik(14.4, .regular))
+                    .font(GlassFont.rubik(15.2, .regular))
                     .foregroundStyle(ink.opacity(0.46))
                     .fixedSize()
                     .frame(width: 101, alignment: .leading)
@@ -846,12 +846,13 @@ private struct ImageConverterWidget: View {
                         }
                     }
                 } label: {
-                    HStack(spacing: 9) {
+                    HStack(spacing: 15) {
                         Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 15, weight: .regular))
+                            .font(.system(size: 16.5, weight: .regular))
                             .frame(width: 18, height: 18)
                         Text(format.rawValue)
                             .font(GlassFont.rubik(14.0, .bold))
+                            .padding(.leading, 6)
                     }
                     .foregroundStyle(ink.opacity(0.88))
                     .contentShape(Rectangle())
@@ -1661,8 +1662,8 @@ private struct GlassWorldClockWidget: View {
                     GlassAnalogClock(date: now, timeZone: tz)
                         .frame(width: 44, height: 44)
                         .offset(y: 22)
-                    GlassLabel(city.name, size: 12.0, weight: .regular, scale: 1.0, color: GlassPalette.secondary.opacity(0.75))
-                        .offset(y: 78)
+                    GlassLabel(city.name, size: 12.0, weight: .regular, scale: 1.0, color: GlassPalette.secondary.opacity(0.90))
+                        .offset(y: 75)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
@@ -1681,11 +1682,11 @@ private struct GlassBigClockWidget: View {
         // with the date cleanly below them (no overlap).
         VStack(spacing: -2) {
             Text(Self.timeFormatter.string(from: now))
-                .font(GlassFont.rubik(94, .black))
-                .foregroundStyle(Color.white.opacity(0.86))
+                .font(GlassFont.rubik(95, .heavy))
+                .foregroundStyle(Color.white.opacity(0.84))
                 .shadow(color: Color.black.opacity(0.30), radius: 9, x: 0, y: 2)
                 .fixedSize()
-                .scaleEffect(x: 1.05, y: 1, anchor: .center)
+                .scaleEffect(x: 1.075, y: 1, anchor: .center)
                 .frame(height: 86)
             Text(Self.dateFormatter.string(from: now))
                 .font(GlassFont.rubik(17, .regular))
@@ -1902,6 +1903,9 @@ private struct GlassResourceTileWidget: View {
     }
 }
 
+/// Preset 3 compact calendar tile from frame_010: light month/weekday
+/// strip over a slate body with the big rounded day number (SF Rounded,
+/// the same face Preset 1's calendar uses, recoloured for the glass palette).
 private struct GlassCalendarTileWidget: View {
     let now: Date
 
@@ -1910,7 +1914,6 @@ private struct GlassCalendarTileWidget: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
-                // Preset 1's rounded system face, recoloured for the glass tile.
                 Text(Self.headerFormatter.string(from: now).uppercased())
                     .font(.system(size: 16.2, weight: .semibold, design: .rounded))
                     .tracking(0.25)

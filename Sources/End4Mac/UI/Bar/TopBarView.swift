@@ -574,7 +574,7 @@ struct TopBarView: View {
                     openPopup(.weather)
                 } label: {
                     HStack(spacing: 0) {
-                        GlassLabel(monitor.temperatureText, size: 14.8, weight: .medium, scale: 0.98, color: ink.opacity(0.90))
+                        GlassLabel(monitor.temperatureText, size: 14.8, weight: .medium, scale: 0.98, color: ink.opacity(0.62))
                         Spacer(minLength: 0)
                         ZStack {
                             Circle().fill(whiteChip).frame(width: 28, height: 28)
@@ -599,8 +599,8 @@ struct TopBarView: View {
                     HStack(spacing: 2) {
                         if monitor.hasBattery {
                             let pct = max(0, min(100, monitor.batteryPercent))
-                            let pillW: CGFloat = 32
-                            let pillH: CGFloat = 20
+                            let pillW: CGFloat = 22
+                            let pillH: CGFloat = 21
                             ZStack(alignment: .leading) {
                                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                                     .fill(whiteChip.opacity(0.32))
@@ -608,7 +608,7 @@ struct TopBarView: View {
                                     .fill(whiteChip)
                                     .frame(width: max(4, pillW * CGFloat(pct) / 100.0))
                                 Text("\(pct)")
-                                    .font(GlassFont.rubik(12.5, .bold))
+                                    .font(GlassFont.rubik(13, .bold))
                                     .monospacedDigit()
                                     .foregroundStyle(darkInk.opacity(0.90))
                                     .frame(width: pillW, height: pillH, alignment: .center)
@@ -617,14 +617,14 @@ struct TopBarView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                             RoundedRectangle(cornerRadius: 1.2, style: .continuous)
                                 .fill(whiteChip.opacity(monitor.isCharging ? 1.0 : 0.72))
-                                .frame(width: 3, height: 8)
+                                .frame(width: 2.5, height: 8)
                         } else {
                             Image(systemName: "bolt.fill")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(ink)
                         }
                     }
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, 5)
                     .frame(height: 32)
                     .background(Capsule().fill(chip))
                     .contentShape(Capsule())

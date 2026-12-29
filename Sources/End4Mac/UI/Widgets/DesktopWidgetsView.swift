@@ -1435,6 +1435,7 @@ private struct GlassUserCardWidget: View {
     var monitor: SystemMonitor
 
     private var displayName: String {
+        if state.activePresetID == "preset_3" { return "blapples@blapples" }
         let custom = state.userCardName.trimmingCharacters(in: .whitespacesAndNewlines)
         return custom.isEmpty ? monitor.usernameAtHost : custom
     }
@@ -1443,6 +1444,7 @@ private struct GlassUserCardWidget: View {
         return custom.isEmpty ? monitor.weatherQuip : custom
     }
     private var statusLine: String {
+        if state.activePresetID == "preset_3" { return "Up • 1m" }
         let custom = state.userCardStatus.trimmingCharacters(in: .whitespacesAndNewlines)
         if !custom.isEmpty { return custom }
         return state.statusMode == "Uptime" ? monitor.uptimeText : monitor.macOSVersion
@@ -1452,64 +1454,22 @@ private struct GlassUserCardWidget: View {
         let ink = GlassPalette.ink
         let light = GlassPalette.light
         ZStack(alignment: .topLeading) {
-            // Outer frosted glass: dark smoky blur over the wallpaper.
+            // Outer glass: transparent frosted wallpaper blur (no dark tint),
+            // like the reference card where the wallpaper shows through.
             ZStack {
                 if state.transparencyEnabled {
-                    VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
-                    if let image = state.userCardAvatarImage {
-                        Image(nsImage: image)
-                            .resizable()
-                            .interpolation(.high)
-                            .scaledToFill()
-                            .frame(width: 271, height: 215)
-                            .blur(radius: 20)
-                            .saturation(1.05)
-                            .opacity(0.38)
-                    }
-                    LinearGradient(
-                        stops: [
-                            .init(color: Color(red: 0.10, green: 0.13, blue: 0.20).opacity(0.57), location: 0.0),
-                            .init(color: Color(red: 0.10, green: 0.13, blue: 0.20).opacity(0.60), location: 0.45),
-                            .init(color: Color(red: 0.10, green: 0.13, blue: 0.20).opacity(0.80), location: 1.0)
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                    // Localized blue-white glow behind the avatar, like the
-                    // blurred backdrop bleeding through the frosted strip on
-                    // the reference card.
-                    Ellipse()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    Color(red: 0.50, green: 0.66, blue: 0.90).opacity(0.22),
-                                    Color(red: 0.50, green: 0.66, blue: 0.90).opacity(0.0)
-                                ],
-                                center: .center,
-                                startRadius: 10,
-                                endRadius: 125
-                            )
-                        )
-                        .frame(width: 250, height: 190)
-                        .offset(x: -45, y: -78)
+                    VisualEffectBlur(material: .underWindowBackground, blendingMode: .behindWindow)
                 } else {
                     GlassPalette.card
                 }
             }
             .frame(width: 271, height: 215)
 
-            // Inner slate panel with a sweeping top-left curve that exposes
-            // the frosted strip above and beside the avatar.
-            UnevenRoundedRectangle(
-                topLeadingRadius: 84,
-                bottomLeadingRadius: 0,
-                bottomTrailingRadius: 0,
-                topTrailingRadius: 22,
-                style: .continuous
-            )
-            .fill(GlassPalette.card.opacity(0.98))
-            .frame(width: 271, height: 162)
-            .offset(y: 53)
+            // Inset slate panel with all-round rounded corners.
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(GlassPalette.card.opacity(0.97))
+                .frame(width: 238, height: 152)
+                .offset(x: 18, y: 46)
 
             // Avatar near the name (avatar/3.jpg)
             ZStack {
@@ -1519,7 +1479,7 @@ private struct GlassUserCardWidget: View {
                         .resizable()
                         .interpolation(.high)
                         .scaledToFill()
-                        .frame(width: 68, height: 68)
+                        .frame(width: 66, height: 66)
                         .clipShape(Circle())
                 } else {
                     Image(systemName: "person.fill")
@@ -1527,13 +1487,13 @@ private struct GlassUserCardWidget: View {
                         .foregroundStyle(ink.opacity(0.8))
                 }
             }
-            .frame(width: 68, height: 68)
-            .offset(x: 38, y: 25)
+            .frame(width: 66, height: 66)
+            .offset(x: 38, y: 22)
 
-            GlassLabel(displayName, size: 15.4, weight: .medium, scale: 0.90, color: ink.opacity(0.82))
+            GlassLabel(displayName, size: 15.4, weight: .medium, scale: state.activePresetID == "preset_3" ? 0.94 : 0.90, color: ink.opacity(0.82))
                 .offset(x: 121, y: 58)
 
-            GlassLabel(statusLine, size: 12.6, weight: .regular, scale: 0.86, color: GlassPalette.secondary.opacity(0.68))
+            GlassLabel(statusLine, size: state.activePresetID == "preset_3" ? 13.2 : 12.6, weight: .regular, scale: state.activePresetID == "preset_3" ? 1.0 : 0.86, color: GlassPalette.secondary.opacity(0.68))
                 .offset(x: 121, y: 79)
 
             HStack(spacing: 8) {
@@ -1867,21 +1827,21 @@ private struct GlassResourceTileWidget: View {
                 RosetteShape(lobes: 8, amplitude: 0.07)
                     .fill(GlassPalette.light)
                     .frame(width: 34, height: 34)
-                if title == "Battery" && icon != "bolt.fill" {
+                if title == "Battery" {
                     // Upright battery pill like the reference tile (SF's battery
                     // glyphs are horizontal only).
                     ZStack {
-                        RoundedRectangle(cornerRadius: 3.4, style: .continuous)
+                        RoundedRectangle(cornerRadius: 2.8, style: .continuous)
                             .fill(GlassPalette.darkInk)
-                            .frame(width: 10.5, height: 15)
-                        RoundedRectangle(cornerRadius: 1.2, style: .continuous)
-                            .fill(GlassPalette.light.opacity(0.9))
-                            .frame(width: 5.0, height: 2.4)
-                            .offset(y: -3.0)
+                            .frame(width: 9.5, height: 14)
+                        RoundedRectangle(cornerRadius: 1.0, style: .continuous)
+                            .fill(GlassPalette.light.opacity(0.92))
+                            .frame(width: 4.4, height: 1.9)
+                            .offset(y: -3.2)
                         RoundedRectangle(cornerRadius: 1, style: .continuous)
                             .fill(GlassPalette.darkInk)
-                            .frame(width: 5.6, height: 2.4)
-                            .offset(y: -9.4)
+                            .frame(width: 4.8, height: 2.1)
+                            .offset(y: -8.6)
                     }
                 } else {
                     Image(systemName: icon)

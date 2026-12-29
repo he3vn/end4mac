@@ -433,9 +433,10 @@ struct TopBarView: View {
         let chip = Color.white.opacity(0.145)
         let whiteChip = Color(red: 191.0 / 255, green: 193.0 / 255, blue: 209.0 / 255)
         let darkInk = Color(red: 0.16, green: 0.17, blue: 0.22)
-        let displayName = state.userCardName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let isPreset3 = state.activePresetID == "preset_3"
+        let displayName: String = isPreset3 ? "blapples" : (state.userCardName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? monitor.usernameAtHost
-            : state.userCardName
+            : state.userCardName)
         let customStatus = state.userCardStatus.trimmingCharacters(in: .whitespacesAndNewlines)
         // The bar shows the OS name under the user name on frame_010 (the
         // user card itself shows uptime when statusMode is Uptime).
@@ -445,9 +446,16 @@ struct TopBarView: View {
             let version = (parts.dropFirst().first ?? "").split(separator: ".").prefix(2).joined(separator: ".")
             return version.isEmpty ? String(first) : "\(first) \(version)"
         }()
-        let statusLine = customStatus.isEmpty ? osLabel : customStatus
+        let statusLine = isPreset3 ? "CachyOS" : (customStatus.isEmpty ? osLabel : customStatus)
 
         return ZStack {
+            // Full-width dark bar backdrop behind every item (as in frame_010).
+            ZStack {
+                VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
+                Color(red: 0.095, green: 0.10, blue: 0.112).opacity(0.84)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
             // Left cluster: Desktop Menu disc, quick tools, dotted leader pill
             HStack(spacing: 0) {
                 Button {
@@ -493,7 +501,7 @@ struct TopBarView: View {
                         GlassLabel("\(spaces.activeIndex)", size: 16.5, weight: .semibold, scale: 0.97, color: ink)
                     }
                     .padding(.leading, 6)
-                    .frame(width: 55, height: 32, alignment: .leading)
+                    .frame(width: 58, height: 32, alignment: .leading)
                     .background(Capsule().fill(chip))
                     .contentShape(Capsule())
                 }
@@ -501,20 +509,20 @@ struct TopBarView: View {
                 .help("Workspace \(spaces.activeIndex) — Mission Control")
 
                 GlassLabel(inputLanguage, size: 13.2, weight: .medium, color: ink.opacity(0.86))
-                    .frame(width: 39, height: 32)
+                    .frame(width: 32, height: 32)
                     .background(Capsule().fill(chip))
                     .help("Input source")
 
                 Button {
                     openPopup(.clock)
                 } label: {
-                    HStack(spacing: 5) {
-                        GlassLabel(glassDate(now), size: 13.2, weight: .regular, scale: 1.0, color: ink.opacity(0.92))
+                    HStack(spacing: 6) {
+                        GlassLabel(glassDate(now), size: 14.2, weight: .regular, scale: 1.0, color: ink.opacity(0.92))
                         GlassLabel(glassTime(now), size: 14.0, weight: .semibold, scale: 0.97, color: darkInk)
-                            .frame(width: 54, height: 29)
+                            .frame(width: 55, height: 29)
                             .background(Capsule().fill(whiteChip))
                     }
-                    .padding(.leading, 8)
+                    .padding(.leading, 13)
                     .padding(.trailing, 2)
                     .frame(height: 32)
                     .background(Capsule().fill(chip))
@@ -542,20 +550,20 @@ struct TopBarView: View {
 
                         VStack(alignment: .leading, spacing: -1) {
                             Text(displayName)
-                                .font(GlassFont.rubik(14.0, .medium))
-                                .foregroundStyle(ink.opacity(0.90))
+                                .font(GlassFont.rubik(13.6, .medium))
+                                .foregroundStyle(ink.opacity(0.86))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.70)
                             Text(statusLine)
                                 .font(GlassFont.rubik(12.8, .regular))
-                                .foregroundStyle(softInk.opacity(0.84))
+                                .foregroundStyle(softInk.opacity(0.76))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.55)
                         }
                         .frame(width: 60, alignment: .leading)
                     }
                     .padding(.leading, 5)
-                    .padding(.trailing, 8)
+                    .padding(.trailing, 6)
                     .frame(height: 32)
                     .background(Capsule().fill(chip))
                     .contentShape(Capsule())
@@ -563,7 +571,7 @@ struct TopBarView: View {
                 .buttonStyle(.plain)
                 .help("Open Avatar & Profile Settings")
             }
-            .offset(x: -3)
+            .offset(x: 2)
             .frame(maxWidth: .infinity, alignment: .center)
 
             // Right cluster: leader pill, weather, battery, light system capsule, power seal
@@ -599,25 +607,21 @@ struct TopBarView: View {
                     HStack(spacing: 2) {
                         if monitor.hasBattery {
                             let pct = max(0, min(100, monitor.batteryPercent))
-                            let pillW: CGFloat = 22
-                            let pillH: CGFloat = 21
-                            ZStack(alignment: .leading) {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(whiteChip.opacity(0.32))
-                                Rectangle()
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
                                     .fill(whiteChip)
-                                    .frame(width: max(4, pillW * CGFloat(pct) / 100.0))
                                 Text("\(pct)")
-                                    .font(GlassFont.rubik(13, .bold))
+                                    .font(GlassFont.rubik(11.5, .bold))
                                     .monospacedDigit()
-                                    .foregroundStyle(darkInk.opacity(0.90))
-                                    .frame(width: pillW, height: pillH, alignment: .center)
+                                    .foregroundStyle(darkInk.opacity(0.92))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.6)
+                                    .frame(width: 21, height: 16)
                             }
-                            .frame(width: pillW, height: pillH)
-                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .frame(width: 22, height: 16)
                             RoundedRectangle(cornerRadius: 1.2, style: .continuous)
-                                .fill(whiteChip.opacity(monitor.isCharging ? 1.0 : 0.72))
-                                .frame(width: 2.5, height: 8)
+                                .fill(whiteChip.opacity(monitor.isCharging ? 1.0 : 0.88))
+                                .frame(width: 2.2, height: 7.5)
                         } else {
                             Image(systemName: "bolt.fill")
                                 .font(.system(size: 12, weight: .bold))

@@ -760,43 +760,147 @@ private struct ImageConverterWidget: View {
     }
 
     var body: some View {
-        let glass = state.glassStyleEnabled
+        if state.glassStyleEnabled {
+            glassBody
+        } else {
+            legacyBody
+        }
+    }
+
+    /// Preset 3 glass converter card measured from frame_010.jpg: 277x251,
+    /// Rubik format header, 24pt-radius drop zone, large footer.
+    private var glassBody: some View {
+        let ink = Color(red: 226.0 / 255, green: 228.0 / 255, blue: 236.0 / 255)
+        let secondary = Color(red: 0.72, green: 0.74, blue: 0.80)
+        return VStack(spacing: 0) {
+            Text("PNG JPG WEBP AVIF BMP PDF TIFF")
+                .font(GlassFont.rubik(13.2, .semibold))
+                .tracking(0.1)
+                .foregroundStyle(secondary.opacity(0.36))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.top, 17)
+
+            ZStack {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(Color.white.opacity(0.015))
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(
+                        Color.white.opacity(isTargeted ? 0.95 : 0.62),
+                        lineWidth: isTargeted ? 1.8 : 1.4
+                    )
+
+                VStack(spacing: 3) {
+                    Image(systemName: isConverting ? "arrow.triangle.2.circlepath" : "photo")
+                        .font(.system(size: 25, weight: .light))
+                        .foregroundStyle(ink.opacity(0.84))
+                        .frame(height: 30)
+                    VStack(spacing: 4) {
+                        Text(isConverting ? "Converting…" : "Drop image(s) here")
+                        Text("to convert to .\(format.rawValue)")
+                    }
+                    .font(GlassFont.rubik(15, .regular))
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(ink.opacity(0.54))
+                }
+                .offset(y: 7)
+            }
+            .frame(height: 141)
+            .padding(.horizontal, 17)
+            .padding(.top, 14)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                pickFiles()
+            }
+            .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
+                handleDrop(providers)
+                return true
+            }
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 0) {
+                Text("Convert to:")
+                    .font(GlassFont.rubik(15, .regular))
+                    .foregroundStyle(ink.opacity(0.56))
+                    .fixedSize()
+                    .frame(width: 101, alignment: .leading)
+                Menu {
+                    ForEach(ImageOutputFormat.allCases) { option in
+                        Button {
+                            state.converterFormat = option.rawValue
+                        } label: {
+                            if option == format {
+                                Label(option.rawValue, systemImage: "checkmark")
+                            } else {
+                                Text(option.rawValue)
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 15.5, weight: .regular))
+                            .frame(width: 18, height: 18)
+                        Text(format.rawValue)
+                            .font(GlassFont.rubik(14.5, .bold))
+                    }
+                    .foregroundStyle(ink.opacity(0.88))
+                    .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Choose output format")
+                .frame(width: 109, alignment: .leading)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(secondary.opacity(0.72))
+                    .frame(width: 10, alignment: .center)
+            }
+            .padding(.leading, 20)
+            .padding(.trailing, 37)
+            .padding(.bottom, 22)
+        }
+        .frame(width: 277, height: 251)
+        .midnightGlassCard(cornerRadius: 32)
+    }
+
+    private var legacyBody: some View {
         VStack(spacing: 0) {
-            Text(glass ? "PNG JPG WEBP AVIF BMP PDF TIFF" : "PNG • JPG • WEBP • AVIF • HEIC • BMP • GIF • PDF • TIFF")
-                .font(.system(size: glass ? 9 : 9.5, weight: .medium, design: .rounded))
-                .foregroundStyle(glass ? ShellState.shared.widgetInkSecondary : ShellState.shared.widgetInkTertiary)
+            Text("PNG • JPG • WEBP • AVIF • HEIC • BMP • GIF • PDF • TIFF")
+                .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                .foregroundStyle(ShellState.shared.widgetInkTertiary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.top, glass ? 13 : 17)
+                .padding(.top, 17)
 
             ZStack {
-                RoundedRectangle(cornerRadius: glass ? 18 : 16, style: .continuous)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(
                         isTargeted ? ShellState.shared.widgetInkPrimary : ShellState.shared.widgetInkSecondary.opacity(0.85),
                         lineWidth: 1.2
                     )
 
-                VStack(spacing: glass ? 5 : 8) {
+                VStack(spacing: 8) {
                     Image(systemName: isConverting ? "arrow.triangle.2.circlepath" : "photo")
-                        .font(.system(size: glass ? 20 : 22, weight: .regular))
+                        .font(.system(size: 22, weight: .regular))
                         .foregroundStyle(ShellState.shared.widgetInkSecondary)
                     Text(isConverting ? "Converting…" : "Drop image(s) here\nto convert to .\(format.rawValue)")
-                        .font(.system(size: glass ? 12.5 : 13, weight: .regular, design: .rounded))
+                        .font(.system(size: 13, weight: .regular, design: .rounded))
                         .multilineTextAlignment(.center)
                         .lineSpacing(2)
                         .foregroundStyle(ShellState.shared.widgetInkSecondary)
-                    if !glass {
-                        Text("or click to choose files")
-                            .font(.system(size: 9.5, weight: .regular, design: .rounded))
-                            .foregroundStyle(ShellState.shared.widgetInkTertiary)
-                    }
+                    Text("or click to choose files")
+                        .font(.system(size: 9.5, weight: .regular, design: .rounded))
+                        .foregroundStyle(ShellState.shared.widgetInkTertiary)
                 }
-                .offset(y: glass ? 2 : 10)
+                .offset(y: 10)
             }
-            .frame(height: glass ? 122 : 120)
-            .padding(.horizontal, glass ? 13 : 16)
-            .padding(.top, glass ? 8 : 12)
+            .frame(height: 120)
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
             .contentShape(Rectangle())
             .onTapGesture {
                 pickFiles()
@@ -843,11 +947,11 @@ private struct ImageConverterWidget: View {
                 .fixedSize()
                 .help("Choose output format")
             }
-            .padding(.leading, glass ? 16 : 20)
-            .padding(.trailing, glass ? 28 : 36)
-            .padding(.bottom, glass ? 20 : 24)
+            .padding(.leading, 20)
+            .padding(.trailing, 36)
+            .padding(.bottom, 24)
         }
-        .frame(width: glass ? 280 : 276, height: glass ? 234 : 244)
+        .frame(width: 276, height: 244)
         .widgetCard()
     }
 
@@ -1246,13 +1350,23 @@ private struct ResourceTileWidget: View {
 }
 
 
-// MARK: - Preset 3 "Glass" widgets (frame_010.jpg)
+// MARK: - Preset 3 "Glass" widgets (frame_010.jpg, measured 1:1 at 1920x1080)
 
-/// Shared midnight-glass card styling for Preset 3: translucent blurred card
-/// in the selected widget background color with a hairline highlight.
+/// Palette sampled from frame_010.jpg: matte slate cards, soft lavender-grey
+/// chips/seals and off-white ink (never pure white).
+private enum GlassPalette {
+    static let card = Color(red: 74.0 / 255, green: 78.0 / 255, blue: 90.0 / 255)        // #4A4E5A
+    static let light = Color(red: 191.0 / 255, green: 193.0 / 255, blue: 209.0 / 255)    // #BFC1D1
+    static let ink = Color(red: 226.0 / 255, green: 228.0 / 255, blue: 236.0 / 255)      // #E2E4EC
+    static let secondary = Color(red: 0.72, green: 0.74, blue: 0.80)
+    static let darkInk = Color(red: 0.16, green: 0.17, blue: 0.22)
+}
+
+/// Shared glass card styling for Preset 3: matte slate fill with a heavy
+/// blur so the wallpaper glows faintly through, no hairline highlight.
 private struct MidnightGlassCardModifier: ViewModifier {
-    var cornerRadius: CGFloat = 24
-    var blurStrength: Double = 0.78
+    var cornerRadius: CGFloat = 28
+    var blurStrength: Double = 0.975
 
     func body(content: Content) -> some View {
         content
@@ -1260,23 +1374,19 @@ private struct MidnightGlassCardModifier: ViewModifier {
                 ZStack {
                     if ShellState.shared.transparencyEnabled {
                         VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
-                        ShellState.shared.widgetBackgroundColor.opacity(blurStrength)
+                        GlassPalette.card.opacity(blurStrength)
                     } else {
-                        ShellState.shared.widgetBackgroundColor
+                        GlassPalette.card
                     }
                 }
             )
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.07), lineWidth: 1)
-            )
     }
 }
 
 private extension View {
-    func midnightGlassCard(cornerRadius: CGFloat = 24, blurStrength: Double = 0.78) -> some View {
-        modifier(MidnightGlassCardModifier(cornerRadius: cornerRadius, blurStrength: blurStrength))
+    func midnightGlassCard(cornerRadius: CGFloat = 28) -> some View {
+        modifier(MidnightGlassCardModifier(cornerRadius: cornerRadius))
     }
 }
 
@@ -1300,86 +1410,99 @@ private struct GlassUserCardWidget: View {
     }
 
     var body: some View {
-        let ink = state.widgetTextColor
-        let accent = state.widgetAccentColor
+        let ink = GlassPalette.ink
+        let light = GlassPalette.light
         ZStack(alignment: .topLeading) {
-            // Blurred photo backdrop + glass fill (frame_010 bottom-left card).
-            ZStack(alignment: .topLeading) {
-                if let image = state.userCardAvatarImage {
-                    Image(nsImage: image)
-                        .resizable()
-                        .interpolation(.high)
-                        .scaledToFill()
-                        .frame(width: 258, height: 201)
-                        .blur(radius: 22)
-                        .saturation(1.1)
-                        .opacity(0.55)
-                }
+            // Outer frosted glass: dark smoky blur over the wallpaper.
+            ZStack {
                 if state.transparencyEnabled {
                     VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
+                    if let image = state.userCardAvatarImage {
+                        Image(nsImage: image)
+                            .resizable()
+                            .interpolation(.high)
+                            .scaledToFill()
+                            .frame(width: 271, height: 215)
+                            .blur(radius: 20)
+                            .saturation(1.28)
+                            .opacity(0.42)
+                    }
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color(red: 0.10, green: 0.13, blue: 0.20).opacity(0.58), location: 0.0),
+                            .init(color: Color(red: 0.10, green: 0.13, blue: 0.20).opacity(0.64), location: 0.45),
+                            .init(color: Color(red: 0.10, green: 0.13, blue: 0.20).opacity(0.91), location: 1.0)
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                } else {
+                    GlassPalette.card
                 }
-                state.widgetBackgroundColor.opacity(0.70)
             }
-            .frame(width: 258, height: 201)
-            .clipped()
+            .frame(width: 271, height: 215)
 
-            // Avatar near the name (3.jpg)
+            // Inner slate panel with a sweeping top-left curve that exposes
+            // the frosted strip above and beside the avatar.
+            UnevenRoundedRectangle(
+                topLeadingRadius: 84,
+                bottomLeadingRadius: 0,
+                bottomTrailingRadius: 0,
+                topTrailingRadius: 22,
+                style: .continuous
+            )
+            .fill(GlassPalette.card.opacity(0.98))
+            .frame(width: 271, height: 162)
+            .offset(y: 53)
+
+            // Avatar near the name (avatar/3.jpg)
             ZStack {
-                Circle().fill(Color.white.opacity(0.12))
+                Circle().fill(Color.white.opacity(0.10))
                 if let image = state.userCardAvatarImage {
                     Image(nsImage: image)
                         .resizable()
                         .interpolation(.high)
                         .scaledToFill()
-                        .frame(width: 62, height: 62)
+                        .frame(width: 68, height: 68)
                         .clipShape(Circle())
                 } else {
                     Image(systemName: "person.fill")
-                        .font(.system(size: 24))
+                        .font(.system(size: 27))
                         .foregroundStyle(ink.opacity(0.8))
                 }
             }
-            .frame(width: 62, height: 62)
-            .offset(x: 14, y: 10)
+            .frame(width: 68, height: 68)
+            .offset(x: 38, y: 25)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(displayName)
-                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(ink.opacity(0.96))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Text(statusLine)
-                    .font(.system(size: 10.5, weight: .regular, design: .rounded))
-                    .foregroundStyle(ink.opacity(0.55))
-                    .lineLimit(1)
-            }
-            .frame(width: 164, alignment: .leading)
-            .offset(x: 88, y: 27)
+            GlassLabel(displayName, size: 18.6, weight: .medium, scale: 0.76, color: ink.opacity(0.80))
+                .offset(x: 121, y: 57)
 
-            HStack(spacing: 6) {
-                Image(systemName: "cloud")
-                    .font(.system(size: 12, weight: .medium))
-                Text("• \(quip)")
-                    .font(.system(size: 12.5, weight: .medium, design: .rounded))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(ink.opacity(0.88))
-            .frame(width: 226, alignment: .leading)
-            .offset(x: 16, y: 92)
+            GlassLabel(statusLine, size: 13, weight: .regular, scale: 0.84, color: GlassPalette.secondary.opacity(0.72))
+                .offset(x: 121, y: 78)
 
             HStack(spacing: 8) {
+                Image(systemName: "cloud")
+                    .font(.system(size: 15, weight: .medium))
+                    .frame(width: 22)
+                GlassLabel("• \(quip)", size: 15.5, weight: .regular, scale: 0.90, color: ink.opacity(0.82))
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(ink.opacity(0.8))
+            .frame(width: 214, alignment: .leading)
+            .offset(x: 34, y: 113)
+
+            HStack(spacing: 7) {
                 Button(action: lockScreen) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 7) {
                         Image(systemName: "lock")
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(.system(size: 14.5, weight: .medium))
                         Text("Lock")
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .font(GlassFont.rubik(17.5, .medium))
+                            .scaleEffect(x: 0.96, y: 1, anchor: .center)
                     }
-                    .foregroundStyle(state.userCardAccentInk)
-                    .frame(width: 108, height: 34)
-                    .background(accent)
+                    .foregroundStyle(GlassPalette.darkInk)
+                    .frame(width: 113, height: 40)
+                    .background(light)
                     .clipShape(Capsule())
                     .contentShape(Capsule())
                 }
@@ -1390,10 +1513,10 @@ private struct GlassUserCardWidget: View {
                     state.showSettingsWindow = true
                 } label: {
                     Image(systemName: "gearshape")
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundStyle(ink.opacity(0.9))
-                        .frame(width: 36, height: 36)
-                        .overlay(Circle().strokeBorder(ink.opacity(0.55), lineWidth: 1.1))
+                        .font(.system(size: 15.5, weight: .medium))
+                        .foregroundStyle(ink.opacity(0.88))
+                        .frame(width: 42, height: 42)
+                        .overlay(Circle().strokeBorder(ink.opacity(0.60), lineWidth: 1.4))
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -1403,23 +1526,19 @@ private struct GlassUserCardWidget: View {
                     PowerMenuPresenter.present()
                 } label: {
                     Image(systemName: "power")
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundStyle(ink.opacity(0.9))
-                        .frame(width: 36, height: 36)
-                        .overlay(Circle().strokeBorder(ink.opacity(0.55), lineWidth: 1.1))
+                        .font(.system(size: 15.5, weight: .medium))
+                        .foregroundStyle(ink.opacity(0.88))
+                        .frame(width: 42, height: 42)
+                        .overlay(Circle().strokeBorder(ink.opacity(0.60), lineWidth: 1.4))
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
                 .help("Power options")
             }
-            .offset(x: 16, y: 148)
+            .offset(x: 35, y: 146)
         }
-        .frame(width: 258, height: 201, alignment: .topLeading)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.07), lineWidth: 1)
-        )
+        .frame(width: 271, height: 215, alignment: .topLeading)
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
     }
 
     private func lockScreen() {
@@ -1439,6 +1558,8 @@ private struct GlassUserCardWidget: View {
     }
 }
 
+/// Hand-only analog clock from the world-clock capsule: two thin white hands
+/// and a small white hub on the card itself (no face, no ticks).
 private struct GlassAnalogClock: View {
     let date: Date
     let timeZone: TimeZone
@@ -1449,8 +1570,7 @@ private struct GlassAnalogClock: View {
             let hour = Double((comps.hour ?? 0) % 12) + Double(comps.minute ?? 0) / 60.0
             let minute = Double(comps.minute ?? 0) + Double(comps.second ?? 0) / 60.0
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let radius = min(size.width, size.height) / 2 - 4
-            let style = StrokeStyle(lineWidth: 2.4, lineCap: .round)
+            let style = StrokeStyle(lineWidth: 2.1, lineCap: .round)
 
             func hand(_ angleDegrees: Double, length: CGFloat) -> Path {
                 let angle = (angleDegrees - 90) * .pi / 180
@@ -1459,10 +1579,10 @@ private struct GlassAnalogClock: View {
                 p.addLine(to: CGPoint(x: center.x + cos(angle) * length, y: center.y + sin(angle) * length))
                 return p
             }
-            context.stroke(hand(hour * 30, length: radius * 0.56), with: .color(.white.opacity(0.92)), style: style)
-            context.stroke(hand(minute * 6, length: radius * 0.88), with: .color(.white.opacity(0.92)), style: style)
-            let dot = CGRect(x: center.x - 2, y: center.y - 2, width: 4, height: 4)
-            context.fill(Path(ellipseIn: dot), with: .color(.white.opacity(0.95)))
+            context.stroke(hand(hour * 30, length: 16.5), with: .color(.white.opacity(0.86)), style: style)
+            context.stroke(hand(minute * 6, length: 23.5), with: .color(.white.opacity(0.86)), style: style)
+            let dot = CGRect(x: center.x - 3.0, y: center.y - 3.0, width: 6, height: 6)
+            context.fill(Path(ellipseIn: dot), with: .color(.white.opacity(0.93)))
         }
     }
 }
@@ -1470,30 +1590,31 @@ private struct GlassAnalogClock: View {
 private struct GlassWorldClockWidget: View {
     let now: Date
 
-    private var cities: [WorldClockCity] {
-        Array(ShellState.shared.worldClockCities.prefix(4))
-    }
+    /// The four cities printed on the reference capsule (frame_010.jpg).
+    private static let cities: [(name: String, zone: String)] = [
+        ("Kolkata", "Asia/Kolkata"),
+        ("Tokyo", "Asia/Tokyo"),
+        ("Melbourne", "Australia/Melbourne"),
+        ("Seoul", "Asia/Seoul")
+    ]
 
     var body: some View {
-        let ink = ShellState.shared.widgetTextColor
         HStack(spacing: 0) {
-            ForEach(cities) { city in
-                let tz = TimeZone(identifier: city.timeZoneID) ?? .current
-                VStack(spacing: 8) {
+            ForEach(Array(Self.cities.enumerated()), id: \.offset) { _, city in
+                let tz = TimeZone(identifier: city.zone) ?? .current
+                ZStack(alignment: .top) {
                     GlassAnalogClock(date: now, timeZone: tz)
-                        .frame(width: 54, height: 54)
-                    Text(city.name)
-                        .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                        .foregroundStyle(ink.opacity(0.78))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                        .frame(width: 46, height: 46)
+                        .offset(y: 38)
+                    GlassLabel(city.name, size: 11.0, weight: .regular, scale: 1.0, color: GlassPalette.secondary.opacity(0.64))
+                        .offset(y: 73)
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
-        .padding(.horizontal, 14)
-        .frame(width: 424, height: 108)
-        .midnightGlassCard(blurStrength: 0.80)
+        .padding(.horizontal, 1)
+        .frame(width: 416, height: 117)
+        .midnightGlassCard()
     }
 }
 
@@ -1501,18 +1622,20 @@ private struct GlassBigClockWidget: View {
     let now: Date
 
     var body: some View {
-        let ink = ShellState.shared.widgetTextColor
-        VStack(spacing: -2) {
+        // No card: translucent heavy Rubik numerals floating straight on the
+        // wallpaper, date tucked between the digits and the world clock card.
+        ZStack(alignment: .top) {
             Text(Self.timeFormatter.string(from: now))
-                .font(.system(size: 66, weight: .black, design: .rounded))
-                .foregroundStyle(ink.opacity(0.93))
-                .shadow(color: Color.black.opacity(0.30), radius: 3, y: 2)
+                .font(GlassFont.rubik(98, .black))
+                .foregroundStyle(Color.white.opacity(0.78))
+                .fixedSize()
+                .offset(y: -1)
             Text(Self.dateFormatter.string(from: now))
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                .foregroundStyle(ink.opacity(0.80))
-                .shadow(color: Color.black.opacity(0.28), radius: 2, y: 1)
+                .font(GlassFont.rubik(15.5, .regular))
+                .foregroundStyle(Color.white.opacity(0.50))
+                .offset(y: 104)
         }
-        .frame(width: 310, height: 100, alignment: .center)
+        .frame(width: 310, height: 150, alignment: .top)
     }
 
     private static let timeFormatter: DateFormatter = {
@@ -1539,53 +1662,56 @@ private struct GlassMediaWidget: View {
     }
 
     var body: some View {
-        let ink = ShellState.shared.widgetTextColor
-        let accent = ShellState.shared.widgetAccentColor
+        let ink = GlassPalette.ink
+        let light = GlassPalette.light
         ZStack(alignment: .topLeading) {
             Image(systemName: "music.note")
-                .font(.system(size: 32, weight: .semibold))
-                .foregroundStyle(ink.opacity(0.92))
+                .font(.system(size: 32, weight: .medium))
+                .foregroundStyle(ink.opacity(0.84))
                 .frame(width: 44, height: 44)
-                .offset(x: 24, y: 34)
+                .offset(x: 38, y: 39)
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(size: 15, weight: .medium, design: .rounded))
-                    .foregroundStyle(ink.opacity(0.94))
+                    .font(GlassFont.rubik(15, .semibold))
+                    .foregroundStyle(ink.opacity(0.88))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                 Text(subtitle)
-                    .font(.system(size: 14, weight: .regular, design: .rounded))
-                    .foregroundStyle(ink.opacity(0.60))
+                    .font(GlassFont.rubik(15, .regular))
+                    .foregroundStyle(ink.opacity(0.58))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
-            .lineLimit(1)
-            .frame(width: 200, alignment: .leading)
-            .offset(x: 98, y: 17)
+            .frame(width: 136, alignment: .leading)
+            .offset(x: 137, y: 11)
 
-            HStack(spacing: 2) {
+            HStack(spacing: 6) {
                 Button {
-                    monitor.mediaPrevious()
+                    monitor.mediaShuffle()
                 } label: {
-                    Image(systemName: "backward.end.fill")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(ink.opacity(0.85))
-                        .frame(width: 28, height: 34)
+                    Image(systemName: "shuffle")
+                        .font(.system(size: 15, weight: .regular))
+                        .foregroundStyle(ink.opacity(0.66))
+                        .frame(width: 32, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Previous")
+                .help("Shuffle")
 
                 Button {
                     monitor.mediaPlayPause()
                 } label: {
                     ZStack {
-                        Image(systemName: "seal.fill")
-                            .font(.system(size: 42))
-                            .foregroundStyle(accent)
+                        RosetteShape()
+                            .fill(light)
+                            .frame(width: 46, height: 46)
                         Image(systemName: monitor.isMediaPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundStyle(ShellState.shared.widgetAccentInk)
+                            .font(.system(size: 14.5, weight: .bold))
+                            .foregroundStyle(GlassPalette.darkInk)
                             .offset(x: monitor.isMediaPlaying ? 0 : 1.2)
                     }
-                    .frame(width: 42, height: 42)
+                    .frame(width: 46, height: 44)
                     .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -1595,22 +1721,21 @@ private struct GlassMediaWidget: View {
                     monitor.mediaNext()
                 } label: {
                     Image(systemName: "forward.end.fill")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(ink.opacity(0.85))
-                        .frame(width: 28, height: 34)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(ink.opacity(0.74))
+                        .frame(width: 32, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Next")
             }
-            .padding(.horizontal, 8)
-            .frame(height: 38)
-            .background(Color.white.opacity(0.09))
+            .frame(width: 120, height: 44)
+            .background(Color.white.opacity(0.04))
             .clipShape(Capsule())
-            .offset(x: 274, y: 58)
+            .offset(x: 281, y: 56)
         }
-        .frame(width: 410, height: 108, alignment: .topLeading)
-        .midnightGlassCard(blurStrength: 0.82)
+        .frame(width: 416, height: 118, alignment: .topLeading)
+        .midnightGlassCard()
     }
 }
 
@@ -1619,58 +1744,51 @@ private struct GlassWeatherWidget: View {
     var monitor: SystemMonitor
 
     var body: some View {
-        let ink = ShellState.shared.widgetTextColor
-        let accent = ShellState.shared.widgetAccentColor
+        let ink = GlassPalette.ink
         ZStack(alignment: .topLeading) {
             Text(monitor.temperatureText)
-                .font(.system(size: 23, weight: .bold, design: .rounded))
-                .foregroundStyle(ink.opacity(0.96))
-                .offset(x: 15, y: 10)
+                .font(GlassFont.rubik(21.5, .medium))
+                .foregroundStyle(ink.opacity(0.92))
+                .fixedSize()
+                .offset(x: 15, y: 15)
 
-            VStack(alignment: .leading, spacing: 0) {
-                Text(monitor.cityDisplay)
-                    .font(.system(size: 13, weight: .medium, design: .rounded))
-                    .foregroundStyle(ink.opacity(0.80))
-                Text(monitor.hasWeather ? monitor.weatherCondition : "Fetching weather…")
-                    .font(.system(size: 12.5, weight: .regular, design: .rounded))
-                    .foregroundStyle(ink.opacity(0.64))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .frame(width: 178, alignment: .leading)
-            .offset(x: 15, y: 38)
+            GlassLabel(monitor.cityDisplay, size: 15, weight: .regular, scale: 0.88, color: ink.opacity(0.68))
+                .offset(x: 15, y: 38)
+
+            GlassLabel(monitor.hasWeather ? monitor.weatherCondition : "Fetching weather…", size: 15, weight: .regular, scale: 0.93, color: ink.opacity(0.56))
+                .offset(x: 15, y: 56)
 
             ZStack {
-                Image(systemName: "seal.fill")
-                    .font(.system(size: 40))
-                    .foregroundStyle(accent)
+                RosetteShape()
+                    .fill(GlassPalette.light)
                 Image(systemName: monitor.weatherSymbolName)
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(ShellState.shared.widgetAccentInk)
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(GlassPalette.darkInk)
             }
-            .frame(width: 40, height: 40)
-            .offset(x: 204, y: 12)
+            .frame(width: 46, height: 46)
+            .offset(x: 216, y: 10)
 
             HStack(spacing: 11) {
                 stat("humidity.fill", monitor.hasWeather ? "\(monitor.humidity)%" : "--")
                 stat("cloud.fill", monitor.hasWeather ? "\(monitor.cloudCover)%" : "--")
                 stat("wind", monitor.hasWeather ? String(format: "%.2f m/s", monitor.windSpeed) : "--")
             }
-            .offset(x: 15, y: 92)
+            .offset(x: 13, y: 89)
         }
-        .frame(width: 256, height: 118, alignment: .topLeading)
-        .midnightGlassCard(blurStrength: 0.82)
+        .frame(width: 274, height: 118, alignment: .topLeading)
+        .midnightGlassCard()
     }
 
     private func stat(_ icon: String, _ text: String) -> some View {
-        HStack(spacing: 3.5) {
+        HStack(spacing: 4) {
             Image(systemName: icon)
-                .font(.system(size: 8.5, weight: .semibold))
+                .font(.system(size: 9.5, weight: .semibold))
             Text(text)
-                .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                .font(GlassFont.rubik(10.8, .medium))
         }
-        .foregroundStyle(ShellState.shared.widgetTextColor.opacity(0.68))
+        .foregroundStyle(GlassPalette.ink.opacity(0.48))
         .lineLimit(1)
+        .fixedSize()
     }
 }
 
@@ -1680,32 +1798,44 @@ private struct GlassResourceTileWidget: View {
     let icon: String
 
     var body: some View {
-        let ink = ShellState.shared.widgetTextColor
-        let accent = ShellState.shared.widgetAccentColor
+        let ink = GlassPalette.ink
         ZStack(alignment: .topLeading) {
             ZStack {
-                Image(systemName: "seal.fill")
-                    .font(.system(size: 29))
-                    .foregroundStyle(accent)
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(ShellState.shared.widgetAccentInk)
+                RosetteShape()
+                    .fill(GlassPalette.light)
+                if title == "Battery" && icon != "bolt.fill" {
+                    // Upright battery pill like the reference tile (SF's battery
+                    // glyphs are horizontal only).
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 3.2, style: .continuous)
+                            .fill(GlassPalette.darkInk)
+                            .frame(width: 9.5, height: 13.5)
+                        RoundedRectangle(cornerRadius: 1.2, style: .continuous)
+                            .fill(GlassPalette.light.opacity(0.9))
+                            .frame(width: 4.6, height: 2.2)
+                            .offset(y: -2.6)
+                        RoundedRectangle(cornerRadius: 1, style: .continuous)
+                            .fill(GlassPalette.darkInk)
+                            .frame(width: 5, height: 2.2)
+                            .offset(y: -8.4)
+                    }
+                } else {
+                    Image(systemName: icon)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(GlassPalette.darkInk)
+                }
             }
-            .frame(width: 29, height: 29)
-            .offset(x: 90, y: 10)
+            .frame(width: 34, height: 34)
+            .offset(x: 84, y: 14)
 
-            VStack(alignment: .leading, spacing: -2) {
-                Text(value)
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
-                    .foregroundStyle(ink.opacity(0.95))
-                Text(title)
-                    .font(.system(size: 13, weight: .regular, design: .rounded))
-                    .foregroundStyle(ink.opacity(0.78))
-            }
-            .offset(x: 14, y: 62)
+            GlassLabel(value, size: 23, weight: .semibold, scale: 0.96, color: ink.opacity(0.92))
+                .offset(x: 15, y: 62)
+
+            GlassLabel(title, size: 15, weight: .regular, scale: 1.0, color: GlassPalette.secondary.opacity(0.80))
+                .offset(x: 14, y: 85)
         }
-        .frame(width: 132, height: 124, alignment: .topLeading)
-        .midnightGlassCard(blurStrength: 0.84)
+        .frame(width: 132, height: 120, alignment: .topLeading)
+        .midnightGlassCard()
     }
 }
 
@@ -1713,25 +1843,29 @@ private struct GlassCalendarTileWidget: View {
     let now: Date
 
     var body: some View {
-        let ink = ShellState.shared.widgetTextColor
+        let ink = GlassPalette.ink
+        let dayText = Self.dayFormatter.string(from: now)
         VStack(spacing: 0) {
-            Text(Self.headerFormatter.string(from: now))
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .foregroundStyle(ink.opacity(0.95))
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                GlassLabel(Self.headerFormatter.string(from: now).uppercased(), size: 18.5, weight: .semibold, scale: 0.83, color: Color(red: 0.17, green: 0.18, blue: 0.23))
+                    .offset(y: -2.5)
+                Spacer(minLength: 0)
+            }
+            .frame(height: 42)
+            .background(Color(red: 185.0 / 255, green: 186.0 / 255, blue: 203.0 / 255))
+            Text(dayText)
+                .font(GlassFont.rubik(80, .heavy))
+                .foregroundStyle(ink.opacity(0.92))
+                .fixedSize()
+                .scaleEffect(x: 0.61, anchor: .center)
+                .frame(width: GlassFont.width(dayText, 80, .heavy) * 0.61, height: 78)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(red: 0.50, green: 0.52, blue: 0.60))
-            Text(Self.dayFormatter.string(from: now))
-                .font(.system(size: 46, weight: .bold, design: .rounded))
-                .foregroundStyle(ink.opacity(0.96))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(ShellState.shared.widgetBackgroundColor.opacity(0.92))
+                .background(GlassPalette.card)
+                .offset(y: -2)
         }
-        .frame(width: 126, height: 126)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.07), lineWidth: 1)
-        )
+        .frame(width: 148, height: 120)
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .help(Self.longFormatter.string(from: now))
     }
 
@@ -1763,28 +1897,24 @@ private struct GlassAvatarWidget: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color.white.opacity(0.08))
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(GlassPalette.card)
             if let image {
                 Image(nsImage: image)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFill()
-                    .frame(width: 136, height: 136)
-                    .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .frame(width: 118, height: 118)
+                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
             } else {
                 Image(systemName: "person.crop.square.fill")
-                    .font(.system(size: 46))
-                    .foregroundStyle(state.widgetTextColor.opacity(0.8))
+                    .font(.system(size: 42))
+                    .foregroundStyle(GlassPalette.ink.opacity(0.8))
             }
         }
-        .frame(width: 136, height: 136)
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .frame(width: 118, height: 118)
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .onTapGesture {
             state.showSettingsWindow = true
         }

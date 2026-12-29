@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        GlassFont.registerBundledFonts()
         installEditMenu()
         _ = SystemMonitor.shared
         ShellWindowManager.shared.start()

@@ -727,9 +727,9 @@ final class ShellState {
                 p3.barPosition = .bottom
                 p3.glassStyle = true
                 p3.enabledWidgets = [.userCard, .worldClock, .imageConverter, .clock, .media, .weather, .cpu, .ram, .battery, .calendar, .avatar]
-                p3.widgetBackgroundHex = "#3F4356"
-                p3.widgetTextHex = "#ECEFF7"
-                p3.widgetAccentHex = "#D8DCEA"
+                p3.widgetBackgroundHex = "#4A4D5A"
+                p3.widgetTextHex = "#E3E6F0"
+                p3.widgetAccentHex = "#BEC0CE"
                 if FileManager.default.fileExists(atPath: face3) {
                     p3.userCardCircleImagePath = face3
                     p3.userCardAvatarImagePath = face3
@@ -743,15 +743,19 @@ final class ShellState {
                 presets[idx] = p3
                 if activePresetID == "preset_3" {
                     glassStyleEnabled = true
+                    if !UserDefaults.standard.bool(forKey: "end4mac.preset3WebpDefault") {
+                        UserDefaults.standard.set(true, forKey: "end4mac.preset3WebpDefault")
+                        converterFormat = "WEBP"
+                    }
                     barPosition = .bottom
                     seedColorHex = p3.seedHex
                     isDark = true
                     scheme = .expressive
                     barStyle = .hug
                     enabledWidgets = Set(p3.enabledWidgets ?? [])
-                    userCardBackgroundHex = "#3F4356"
-                    userCardTextHex = "#ECEFF7"
-                    userCardAccentHex = "#D8DCEA"
+                    userCardBackgroundHex = "#4A4D5A"
+                    userCardTextHex = "#E3E6F0"
+                    userCardAccentHex = "#BEC0CE"
                     userCardCircleImagePath = p3.userCardCircleImagePath
                     userCardAvatarImagePath = p3.userCardAvatarImagePath
                     weatherThumbnailPath = p3.weatherThumbnailPath
@@ -840,22 +844,21 @@ final class ShellState {
         let dockHeight = Double((screen?.visibleFrame.minY ?? 0) - (screen?.frame.minY ?? 0))
         let barBottom = 1080.0 - (dockHeight / scale + 8.0)
         let barTop = barBottom - 44.0
-        let capsuleBottom = barTop - 18.0
-        let capsuleTop = capsuleBottom - 108.0
         return [
-            // top row
+            // Top row (frame_010 at 1920x1080, raised 1:1 above the Dock)
             "cpu": [12, 12],
-            "ram": [152, 12],
-            "battery": [292, 12],
-            "avatar": [696, 8],
-            "weather": [848, 14],
-            "calendar": [1120, 12],
+            "ram": [156, 12],
+            "battery": [300, 12],
+            "avatar": [696, 14],
+            "weather": [828, 12],
+            "calendar": [1105, 12],
             "media": [1488, 12],
-            // bottom cluster
-            "userCard": [18, capsuleBottom - 37.0 - 201.0],
-            "imageConverter": [1632, capsuleBottom - 4.0 - 234.0],
-            "worldClock": [758, capsuleTop],
-            "clock": [800, capsuleTop - 22.0 - 100.0]
+            // Bottom cluster: same gaps above the bar as the frame, with the
+            // whole bar + widgets lifted clear of the macOS Dock.
+            "userCard": [12, barTop - 21.0 - 215.0],
+            "imageConverter": [1620, barTop - 16.0 - 251.0],
+            "worldClock": [758, barTop - 18.0 - 117.0],
+            "clock": [805, barTop - 274.0]
         ]
     }
 
@@ -1103,6 +1106,7 @@ final class ShellState {
             scheme = preset.scheme
             barStyle = preset.barStyle
             glassStyleEnabled = preset.glassStyle ?? false
+            if preset.id == "preset_3" { converterFormat = "WEBP" }
             if let gs = preset.groupStyle { groupStyle = gs }
             if let bp = preset.barPosition { barPosition = bp }
             if let widgets = preset.enabledWidgets {
@@ -1239,18 +1243,19 @@ final class ShellState {
 
     /// On-screen design size for a desktop widget in the current style.
     func activeDesignSize(for id: DesktopWidgetID) -> CGSize {
-        if id == .avatar { return CGSize(width: 136, height: 136) }
+        if id == .avatar { return CGSize(width: 118, height: 118) }
         if glassStyleEnabled {
+            // Measured 1:1 from frame_010.jpg at 1920x1080.
             switch id {
-            case .userCard: return CGSize(width: 258, height: 201)
-            case .worldClock: return CGSize(width: 424, height: 108)
-            case .imageConverter: return CGSize(width: 280, height: 234)
-            case .clock: return CGSize(width: 310, height: 100)
-            case .media: return CGSize(width: 410, height: 108)
-            case .weather: return CGSize(width: 256, height: 118)
-            case .cpu, .ram, .battery: return CGSize(width: 132, height: 124)
-            case .calendar: return CGSize(width: 126, height: 126)
-            case .avatar: return CGSize(width: 136, height: 136)
+            case .userCard: return CGSize(width: 271, height: 215)
+            case .worldClock: return CGSize(width: 416, height: 117)
+            case .imageConverter: return CGSize(width: 277, height: 251)
+            case .clock: return CGSize(width: 310, height: 150)
+            case .media: return CGSize(width: 416, height: 118)
+            case .weather: return CGSize(width: 274, height: 118)
+            case .cpu, .ram, .battery: return CGSize(width: 132, height: 120)
+            case .calendar: return CGSize(width: 148, height: 120)
+            case .avatar: return CGSize(width: 118, height: 118)
             }
         }
         if id == .userCard && userCardCompactStyle {

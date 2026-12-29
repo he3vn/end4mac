@@ -179,6 +179,8 @@ final class ShellWindowManager {
 
     private func setupWidgetPanels() {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        // Widgets live on the desktop background layer, behind every app
+        // window, like the wallpaper itself.
         let widgetLevel = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 2)
         let scale = max(0.55, min(1.0, screen.frame.height / 1080.0))
         currentScale = scale

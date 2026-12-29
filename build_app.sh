@@ -19,6 +19,9 @@ cp "${BUILD_DIR}/${APP_NAME}" "${MACOS_DIR}/${APP_NAME}"
 
 cp Resources/Info.plist "${CONTENTS}/Info.plist"
 cp Resources/*.png "${RESOURCES_DIR}/" 2>/dev/null || true
+# Rubik (SIL OFL) — the typeface used by the end4 desktop reference.
+mkdir -p "${RESOURCES_DIR}/Fonts"
+cp Resources/Fonts/*.ttf Resources/Fonts/OFL.txt "${RESOURCES_DIR}/Fonts/"
 
 # Now playing helper: loaded into /usr/bin/perl (an Apple-signed process) so
 # MediaRemote answers with the real title, artist, position, artwork and

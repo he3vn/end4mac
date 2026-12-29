@@ -858,7 +858,7 @@ final class ShellState {
             "userCard": [12, barTop - 21.0 - 215.0],
             "imageConverter": [1620, barTop - 16.0 - 251.0],
             "worldClock": [758, barTop - 18.0 - 117.0],
-            "clock": [805, barTop - 274.0]
+            "clock": [758, barTop - 18.0 - 117.0 - 134.0]
         ]
     }
 

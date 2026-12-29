@@ -1677,23 +1677,20 @@ private struct GlassBigClockWidget: View {
     let now: Date
 
     var body: some View {
-        // No card: translucent heavy Rubik numerals floating straight on the
-        // wallpaper, date tucked between the digits and the world clock card.
-        ZStack(alignment: .top) {
+        // No card: crisp Rubik numerals floating straight on the wallpaper,
+        // with the date cleanly below them (no overlap).
+        VStack(spacing: 2) {
             Text(Self.timeFormatter.string(from: now))
-                .font(GlassFont.rubik(96, .heavy))
-                .foregroundStyle(Color.white.opacity(0.76))
-                .shadow(color: Color.black.opacity(0.28), radius: 10, x: 0, y: 2)
+                .font(GlassFont.rubik(86, .bold))
+                .foregroundStyle(Color.white.opacity(0.82))
+                .shadow(color: Color.black.opacity(0.32), radius: 10, x: 0, y: 2)
                 .fixedSize()
-                .scaleEffect(x: 1.115, y: 1, anchor: .center)
-                .offset(x: -11, y: 0)
             Text(Self.dateFormatter.string(from: now))
-                .font(GlassFont.rubik(16.4, .medium))
-                .foregroundStyle(Color.white.opacity(0.72))
+                .font(GlassFont.rubik(15.5, .medium))
+                .foregroundStyle(Color.white.opacity(0.76))
                 .shadow(color: Color.black.opacity(0.55), radius: 6, x: 0, y: 1)
-                .offset(y: 98)
         }
-        .frame(width: 310, height: 150, alignment: .top)
+        .frame(width: 416, alignment: .center)
     }
 
     private static let timeFormatter: DateFormatter = {

@@ -437,9 +437,15 @@ struct TopBarView: View {
             ? monitor.usernameAtHost
             : state.userCardName
         let customStatus = state.userCardStatus.trimmingCharacters(in: .whitespacesAndNewlines)
-        let statusLine = customStatus.isEmpty
-            ? (state.statusMode == "Uptime" ? monitor.uptimeText : monitor.macOSVersion)
-            : customStatus
+        // The bar shows the OS name under the user name on frame_010 (the
+        // user card itself shows uptime when statusMode is Uptime).
+        let osLabel: String = {
+            let parts = monitor.macOSVersion.split(separator: " ")
+            guard let first = parts.first else { return monitor.macOSVersion }
+            let version = (parts.dropFirst().first ?? "").split(separator: ".").prefix(2).joined(separator: ".")
+            return version.isEmpty ? String(first) : "\(first) \(version)"
+        }()
+        let statusLine = customStatus.isEmpty ? osLabel : customStatus
 
         return ZStack {
             // Left cluster: Desktop Menu disc, quick tools, dotted leader pill
@@ -477,16 +483,16 @@ struct TopBarView: View {
                 Button {
                     quick.openMissionControl()
                 } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 3) {
                         ZStack {
                             Circle().fill(whiteChip).frame(width: 22, height: 22)
                             Image(systemName: "globe")
                                 .font(.system(size: 10.5, weight: .bold))
                                 .foregroundStyle(darkInk)
                         }
-                        GlassLabel("\(spaces.activeIndex)", size: 17.5, weight: .semibold, color: ink)
+                        GlassLabel("\(spaces.activeIndex)", size: 16.5, weight: .semibold, scale: 0.97, color: ink)
                     }
-                    .padding(.leading, 4)
+                    .padding(.leading, 6)
                     .frame(width: 55, height: 32, alignment: .leading)
                     .background(Capsule().fill(chip))
                     .contentShape(Capsule())
@@ -494,7 +500,7 @@ struct TopBarView: View {
                 .buttonStyle(.plain)
                 .help("Workspace \(spaces.activeIndex) — Mission Control")
 
-                GlassLabel(inputLanguage, size: 13.8, weight: .medium, color: ink)
+                GlassLabel(inputLanguage, size: 13.2, weight: .medium, color: ink.opacity(0.86))
                     .frame(width: 39, height: 32)
                     .background(Capsule().fill(chip))
                     .help("Input source")
@@ -503,8 +509,8 @@ struct TopBarView: View {
                     openPopup(.clock)
                 } label: {
                     HStack(spacing: 5) {
-                        GlassLabel(glassDate(now), size: 14.5, weight: .medium, scale: 0.87, color: ink.opacity(0.94))
-                        GlassLabel(glassTime(now), size: 14.6, weight: .semibold, scale: 0.90, color: darkInk)
+                        GlassLabel(glassDate(now), size: 13.2, weight: .regular, scale: 1.0, color: ink.opacity(0.92))
+                        GlassLabel(glassTime(now), size: 14.0, weight: .semibold, scale: 0.97, color: darkInk)
                             .frame(width: 54, height: 29)
                             .background(Capsule().fill(whiteChip))
                     }
@@ -536,13 +542,13 @@ struct TopBarView: View {
 
                         VStack(alignment: .leading, spacing: -1) {
                             Text(displayName)
-                                .font(GlassFont.rubik(13.8, .medium))
+                                .font(GlassFont.rubik(14.0, .medium))
                                 .foregroundStyle(ink.opacity(0.90))
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.75)
+                                .minimumScaleFactor(0.70)
                             Text(statusLine)
-                                .font(GlassFont.rubik(12.6, .regular))
-                                .foregroundStyle(softInk.opacity(0.86))
+                                .font(GlassFont.rubik(12.8, .regular))
+                                .foregroundStyle(softInk.opacity(0.84))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.55)
                         }
@@ -557,6 +563,7 @@ struct TopBarView: View {
                 .buttonStyle(.plain)
                 .help("Open Avatar & Profile Settings")
             }
+            .offset(x: -3)
             .frame(maxWidth: .infinity, alignment: .center)
 
             // Right cluster: leader pill, weather, battery, light system capsule, power seal
@@ -567,12 +574,12 @@ struct TopBarView: View {
                     openPopup(.weather)
                 } label: {
                     HStack(spacing: 0) {
-                        GlassLabel(monitor.temperatureText, size: 15.2, weight: .medium, scale: 0.88, color: ink.opacity(0.90))
+                        GlassLabel(monitor.temperatureText, size: 14.8, weight: .medium, scale: 0.98, color: ink.opacity(0.90))
                         Spacer(minLength: 0)
                         ZStack {
                             Circle().fill(whiteChip).frame(width: 28, height: 28)
                             Image(systemName: monitor.weatherSymbolName)
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.system(size: 13.5, weight: .medium))
                                 .foregroundStyle(darkInk)
                         }
                     }
@@ -592,7 +599,7 @@ struct TopBarView: View {
                     HStack(spacing: 2) {
                         if monitor.hasBattery {
                             Text("\(monitor.batteryPercent)")
-                                .font(GlassFont.rubik(13.5, .bold))
+                                .font(GlassFont.rubik(13.0, .bold))
                                 .foregroundStyle(darkInk.opacity(0.86))
                                 .frame(width: 23, height: 20)
                                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(whiteChip))
@@ -641,7 +648,7 @@ struct TopBarView: View {
                     } label: {
                         BluetoothGlyph()
                             .stroke(style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
-                            .frame(width: 11, height: 14)
+                            .frame(width: 9.5, height: 12.5)
                             .opacity(quick.bluetoothPower ? 1.0 : 0.42)
                             .frame(width: 21, height: 33)
                             .contentShape(Rectangle())
@@ -665,8 +672,9 @@ struct TopBarView: View {
                     PowerMenuPresenter.present()
                 } label: {
                     ZStack {
-                        RosetteShape()
+                        RosetteShape(lobes: 8, amplitude: 0.085)
                             .fill(whiteChip)
+                            .frame(width: 35, height: 35)
                         Circle()
                             .fill(darkInk.opacity(0.94))
                             .frame(width: 22, height: 22)
@@ -693,7 +701,7 @@ struct TopBarView: View {
     private func glassSystemIcon(_ symbol: String, help: String, darkInk: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 14, weight: .regular))
+                .font(.system(size: 12.2, weight: .regular))
                 .foregroundStyle(darkInk)
                 .frame(width: 21, height: 33)
                 .contentShape(Rectangle())
@@ -705,8 +713,8 @@ struct TopBarView: View {
     private func glassToolButton(_ symbol: String, ink: Color, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 14.5, weight: .medium))
-                .foregroundStyle(Color.white.opacity(0.52))
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.50))
                 .frame(width: 31, height: 32)
                 .contentShape(Rectangle())
         }
@@ -716,9 +724,9 @@ struct TopBarView: View {
 
     private func glassLeaderPill(width: CGFloat, height: CGFloat = 30, fill: Color) -> some View {
         HStack(spacing: 0) {
-            DottedLeader(dash: [0.4, 3.9])
+            DottedLeader(dash: [0.6, 3.3])
                 .frame(width: max(24, width - 34), height: 10)
-                .opacity(0.70)
+                .opacity(0.78)
         }
         .frame(width: width, height: height)
         .background(Capsule().fill(fill))

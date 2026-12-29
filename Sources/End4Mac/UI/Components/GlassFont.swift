@@ -92,24 +92,22 @@ struct GlassLabel: View {
 
 
 /// Soft scalloped seal (rosette) used behind tile, weather, play and power
-/// glyphs on frame_010: a gently wave-modulated disc with twelve rounded
-/// scallops. SF Symbols' 8-lobed `seal.fill` is too coarse and a union of
-/// circles reads as gear teeth, so the outline is generated analytically.
+/// glyphs on frame_010: a gently wave-modulated disc with ten rounded petals
+/// (a flower badge, never a toothed gear). SF Symbols' 8-lobed `seal.fill`
+/// is too pointed and a union of circles reads as gear teeth, so the outline
+/// is generated analytically as a smooth sinusoid.
 struct RosetteShape: Shape {
-    var lobes: Int = 12
-    var amplitude: CGFloat = 0.12
+    var lobes: Int = 10
+    var amplitude: CGFloat = 0.10
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
         let center = CGPoint(x: rect.midX, y: rect.midY)
         let radius = min(rect.width, rect.height) / 2
-        let steps = 360
+        let steps = 288
         for index in 0...steps {
             let theta = Double(index) / Double(steps) * 2 * Double.pi
-            // Broad rounded petals with narrow valleys: flatten the cosine
-            // crest by raising the half-wave to a power below one.
-            let crest = pow(0.5 + 0.5 * cos(Double(lobes) * theta), 0.55)
-            let wave = 1.0 - amplitude + amplitude * crest
+            let wave = 1.0 - amplitude + amplitude * cos(Double(lobes) * theta)
             let r = radius * CGFloat(wave)
             let point = CGPoint(
                 x: center.x + r * CGFloat(cos(theta)),

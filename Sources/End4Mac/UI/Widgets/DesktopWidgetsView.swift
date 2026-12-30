@@ -1462,7 +1462,8 @@ private struct GlassUserCardWidget: View {
                         .resizable()
                         .interpolation(.high)
                         .frame(width: 271, height: 215)
-                    Color.white.opacity(0.03)
+                        .opacity(0.82)
+                    Color.white.opacity(0.02)
                         .frame(width: 271, height: 215)
                 } else {
                     VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
@@ -1666,15 +1667,15 @@ private final class GlassWallpaperCache {
         let ciCrop = CGRect(x: crop.minX, y: ih - crop.maxY, width: crop.width, height: crop.height)
         let input = CIImage(cgImage: cg).cropped(to: ciCrop)
         // Strong frosted blur (~14pt) with a slight lift, like the reference.
-        let radius = 10.0 / Double(s)
+        let radius = 22.0 / Double(s)
         let clamped = input.clampedToExtent()
         let blurred = clamped
             .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radius])
             .cropped(to: ciCrop)
             .applyingFilter("CIColorControls", parameters: [
-                kCIInputSaturationKey: 1.35,
-                kCIInputBrightnessKey: 0.10,
-                kCIInputContrastKey: 1.05
+                kCIInputSaturationKey: 1.25,
+                kCIInputBrightnessKey: 0.05,
+                kCIInputContrastKey: 1.03
             ])
         let scaleOut = outputSize.width / ciCrop.width
         let scaled = blurred.transformed(by: CGAffineTransform(scaleX: scaleOut, y: scaleOut)

@@ -71,7 +71,9 @@ struct TopBarView: View {
 
     var body: some View {
         Group {
-            if state.glassStyleEnabled {
+            if state.roseStyleEnabled {
+                roseTopBar
+            } else if state.glassStyleEnabled {
                 glassBottomBar
             } else if state.barStyle == .islands {
                 islandsPresetBar
@@ -423,6 +425,348 @@ struct TopBarView: View {
         }
     }
 
+
+    // MARK: - Preset 4 Rose Top Bar (frame_017.jpg, measured 1:1)
+
+    private var roseTopBar: some View {
+        let ink = RosePalette.ink
+        let light = RosePalette.light
+        let softInk = RosePalette.secondary
+        let chip = RosePalette.card.opacity(0.97)
+        let darkShell = Color(red: 43.0 / 255, green: 37.0 / 255, blue: 36.0 / 255).opacity(0.95)
+        let darkInk = RosePalette.darkInk
+
+        let displayName = state.userCardName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? monitor.usernameAtHost
+            : state.userCardName
+        let customStatus = state.userCardStatus.trimmingCharacters(in: .whitespacesAndNewlines)
+        let osLabel: String = {
+            let parts = monitor.macOSVersion.split(separator: " ")
+            guard let first = parts.first else { return monitor.macOSVersion }
+            let version = (parts.dropFirst().first ?? "").split(separator: ".").prefix(2).joined(separator: ".")
+            return version.isEmpty ? String(first) : "\(first) \(version)"
+        }()
+        let profileSub: String = customStatus.isEmpty ? osLabel : customStatus
+
+        return ZStack {
+            // Left cluster: dark capsule with power disc, 4 tools, coral leader
+            ZStack(alignment: .topLeading) {
+                Capsule().fill(darkShell).frame(width: 303, height: 30)
+
+                Button {
+                    DesktopMenuController.shared.toggle(at: NSEvent.mouseLocation)
+                } label: {
+                    ZStack {
+                        Circle().fill(light).frame(width: 24, height: 24)
+                        Image(systemName: "chevron.left.forwardslash.chevron.right")
+                            .font(.system(size: 8.6, weight: .bold))
+                            .foregroundStyle(darkInk)
+                    }
+                    .frame(width: 24, height: 24)
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .offset(x: 3.75, y: 3)
+                .help("Desktop Menu (Wallpapers & Widgets)")
+
+                roseToolButton("camera.aperture", color: ink.opacity(0.56), help: "Mission Control") { quick.openMissionControl() }
+                    .offset(x: 36, y: 3)
+                roseToolButton("music.note", color: light.opacity(0.54), help: "Media") { openPopup(.media) }
+                    .offset(x: 67.5, y: 3)
+                roseToolButton("square.and.pencil", color: ink.opacity(0.52), help: "Settings") {
+                    BarPopupController.shared.dismiss(animated: false)
+                    state.showSettingsWindow = true
+                }
+                    .offset(x: 96, y: 3)
+                Button {
+                    DesktopMenuController.shared.toggle(at: NSEvent.mouseLocation)
+                } label: {
+                    RosePhotoToolGlyph(color: ink.opacity(0.54))
+                        .frame(width: 15, height: 15)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Wallpapers & Presets")
+                .offset(x: 127.5, y: 3)
+
+                roseLeaderPill(width: 144, height: 24, fill: chip, dotColor: light.opacity(0.58))
+                    .offset(x: 156, y: 3)
+            }
+            .frame(width: 303, height: 30)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .offset(x: 6, y: 2)
+
+            // Center cluster: workspace, input, date/time, profile — dead center
+            HStack(spacing: 5) {
+                Button {
+                    quick.openMissionControl()
+                } label: {
+                    HStack(spacing: 5) {
+                        ZStack {
+                            Circle().fill(light).frame(width: 22, height: 22)
+                            Image(systemName: "globe")
+                                .font(.system(size: 9.8, weight: .bold))
+                                .foregroundStyle(darkInk)
+                        }
+                        GlassLabel("\(spaces.activeIndex)", size: 15.0, weight: .medium, scale: 0.96, color: light.opacity(0.82))
+                    }
+                    .padding(.leading, 4)
+                    .frame(width: 58, height: 30, alignment: .leading)
+                    .background(Capsule().fill(chip))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Workspace \(spaces.activeIndex) — Mission Control")
+
+                GlassLabel(inputLanguage, size: 11.8, weight: .medium, scale: 0.98, color: light.opacity(0.68))
+                    .frame(width: 33, height: 30)
+                    .background(Capsule().fill(chip))
+                    .help("Input source")
+
+                Button {
+                    openPopup(.clock)
+                } label: {
+                    HStack(spacing: 4) {
+                        GlassLabel(roseDate(now), size: 13.5, weight: .regular, scale: 0.98, color: light.opacity(0.84))
+                        Spacer(minLength: 0)
+                        GlassLabel(roseTime(now), size: 12.9, weight: .bold, scale: 0.94, color: darkInk.opacity(0.95))
+                            .frame(width: 46, height: 22)
+                            .background(Capsule().fill(light))
+                    }
+                    .padding(.leading, 9)
+                    .padding(.trailing, 7)
+                    .frame(width: 145, height: 30)
+                    .background(Capsule().fill(chip))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .barPopupAnchor(.clock)
+                .help("Date & time")
+
+                Button {
+                    BarPopupController.shared.dismiss(animated: false)
+                    state.selectedSettingsTab = .profile
+                    state.showSettingsWindow = true
+                } label: {
+                    HStack(spacing: 3) {
+                        Group {
+                            if let img = state.userCardAvatarImage {
+                                Image(nsImage: img).resizable().interpolation(.high).scaledToFill()
+                            } else {
+                                Image(systemName: "person.fill").font(.system(size: 11))
+                            }
+                        }
+                        .frame(width: 28, height: 28)
+                        .clipShape(Circle())
+
+                        VStack(alignment: .leading, spacing: -1.5) {
+                            Text(displayName)
+                                .font(GlassFont.rubik(12.4, .semibold))
+                                .foregroundStyle(light.opacity(0.84))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.68)
+                            Text(profileSub)
+                                .font(GlassFont.rubik(10.8, .regular))
+                                .foregroundStyle(softInk.opacity(0.64))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.62)
+                        }
+                        .frame(width: 55, alignment: .leading)
+                    }
+                    .padding(.leading, 2)
+                    .padding(.trailing, 2)
+                    .frame(width: 92, height: 30)
+                    .background(Capsule().fill(chip))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("Open Avatar & Profile Settings")
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
+            .offset(y: 2)
+
+            // Right cluster: leader, weather, battery, coral system capsule, power seal
+            HStack(spacing: 5) {
+                roseLeaderPill(width: 142, height: 24, fill: chip, dotColor: light.opacity(0.58))
+
+                Button {
+                    openPopup(.weather)
+                } label: {
+                    HStack(spacing: 0) {
+                        GlassLabel(monitor.temperatureText, size: 13.2, weight: .medium, scale: 0.97, color: light.opacity(0.64))
+                        Spacer(minLength: 0)
+                        ZStack {
+                            Circle().fill(light).frame(width: 24, height: 24)
+                            Image(systemName: monitor.weatherSymbolName)
+                                .font(.system(size: 11.6, weight: .semibold))
+                                .foregroundStyle(darkInk)
+                        }
+                    }
+                    .padding(.leading, 10)
+                    .padding(.trailing, 4)
+                    .frame(width: 76, height: 30)
+                    .background(Capsule().fill(chip))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .barPopupAnchor(.weather)
+                .help(monitor.hasWeather ? "\(monitor.cityDisplay) • \(monitor.weatherCondition)" : "Weather")
+
+                Button {
+                    openPopup(.battery)
+                } label: {
+                    ZStack {
+                        if monitor.hasBattery {
+                            let pct = max(0, min(100, monitor.batteryPercent))
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 4.2, style: .continuous)
+                                    .fill(light)
+                                    .frame(width: 17, height: 15)
+                                Text("\(pct)")
+                                    .font(GlassFont.rubik(10.6, .bold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(darkInk.opacity(0.95))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.6)
+                                    .frame(width: 17, height: 15)
+                            }
+                            .offset(x: -2.5)
+                            RoundedRectangle(cornerRadius: 1.2, style: .continuous)
+                                .fill(light.opacity(monitor.isCharging ? 1.0 : 0.9))
+                                .frame(width: 2.4, height: 7.5)
+                                .offset(x: 8.5)
+                        } else {
+                            Image(systemName: "bolt.fill")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(light)
+                        }
+                    }
+                    .frame(width: 47, height: 30)
+                    .background(Capsule().fill(chip))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .barPopupAnchor(.battery)
+                .help("Battery • \(monitor.batteryPercent)%\(monitor.isCharging ? " • Charging" : "")")
+
+                HStack(spacing: 0) {
+                    roseSystemIcon(
+                        monitor.isMuted || monitor.volumePercent == 0
+                            ? "speaker.slash.fill"
+                            : (monitor.volumePercent < 34 ? "speaker.wave.1.fill"
+                               : (monitor.volumePercent < 67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill")),
+                        help: "Volume \(monitor.volumePercent)%",
+                        darkInk: darkInk
+                    ) { openPopup(.sound) }
+                    .barPopupAnchor(.sound)
+
+                    roseSystemIcon(
+                        monitor.micMuted ? "mic.slash.fill" : "mic.fill",
+                        help: monitor.micMuted ? "Microphone muted — sound controls" : "Microphone on — sound controls",
+                        darkInk: darkInk
+                    ) { openPopup(.sound) }
+
+                    roseSystemIcon(quick.wifiPower ? "wifi" : "wifi.slash", help: "Wi‑Fi & quick toggles", darkInk: darkInk) {
+                        openPopup(.quickToggles)
+                    }
+                    .barPopupAnchor(.quickToggles)
+
+                    Button {
+                        quick.toggleBluetooth()
+                    } label: {
+                        BluetoothGlyph()
+                            .stroke(style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                            .frame(width: 9.0, height: 12.0)
+                            .opacity(quick.bluetoothPower ? 1.0 : 0.42)
+                            .frame(width: 23.6, height: 30)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(darkInk)
+                    .help(quick.bluetoothPower ? "Bluetooth on — click to turn off" : "Bluetooth off — click to turn on")
+
+                    roseSystemIcon("bell.fill", help: "Notifications", darkInk: darkInk) {
+                        if !BarPopupController.shared.isShowing(.notifications) {
+                            state.unreadNotificationCount = 0
+                        }
+                        openPopup(.notifications)
+                    }
+                    .barPopupAnchor(.notifications)
+                }
+                .frame(width: 118, height: 30)
+                .background(Capsule().fill(light))
+
+                Button {
+                    PowerMenuPresenter.present()
+                } label: {
+                    ZStack {
+                        RosetteShape(lobes: 8, amplitude: 0.075)
+                            .fill(light)
+                            .frame(width: 30, height: 30)
+                        Circle()
+                            .fill(darkInk.opacity(0.92))
+                            .frame(width: 18, height: 18)
+                        Image(systemName: "power")
+                            .font(.system(size: 10.5, weight: .bold))
+                            .foregroundStyle(light)
+                    }
+                    .frame(width: 30, height: 30)
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help("Power options (Lock, Sleep, Restart, Shut Down)")
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .offset(x: -10, y: 2)
+        }
+        .frame(maxWidth: .infinity, maxHeight: 44)
+        .coordinateSpace(name: "end4mac.bar")
+        .contentShape(Rectangle())
+        .contextMenu { barMenuItems }
+    }
+
+    private func roseSystemIcon(_ symbol: String, help: String, darkInk: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11.2, weight: .medium))
+                .foregroundStyle(darkInk)
+                .frame(width: 23.6, height: 30)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    private func roseToolButton(_ symbol: String, color: Color, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13.2, weight: .regular))
+                .foregroundStyle(color)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    private func roseLeaderPill(width: CGFloat, height: CGFloat, fill: Color, dotColor: Color) -> some View {
+        ZStack {
+            Capsule().fill(fill)
+            DottedLeader(dash: [1.1, 5.7], lineWidth: 1.65, dotColor: dotColor)
+                .frame(width: max(24, width - 16), height: 10)
+        }
+        .frame(width: width, height: height)
+        .allowsHitTesting(false)
+    }
+
+    private func roseDate(_ date: Date) -> String {
+        Self.glassDateFormatter.string(from: date)
+    }
+
+    private func roseTime(_ date: Date) -> String {
+        Self.glassTimeFormatter.string(from: date)
+    }
 
     // MARK: - Preset 3 Glass Bottom Bar (frame_010.jpg, raised above the Dock)
 
@@ -1678,6 +2022,8 @@ struct TopBarView: View {
 /// Dotted leader line matching the reference bar.
 private struct DottedLeader: View {
     var dash: [CGFloat] = [0.4, 4.6]
+    var lineWidth: CGFloat = 1.4
+    var dotColor: Color = Color.white.opacity(0.38)
 
     var body: some View {
         Canvas { context, size in
@@ -1686,8 +2032,8 @@ private struct DottedLeader: View {
             path.addLine(to: CGPoint(x: size.width, y: size.height / 2))
             context.stroke(
                 path,
-                with: .color(Color.white.opacity(0.38)),
-                style: StrokeStyle(lineWidth: 1.4, lineCap: .round, dash: dash)
+                with: .color(dotColor),
+                style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, dash: dash)
             )
         }
         .allowsHitTesting(false)

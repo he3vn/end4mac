@@ -158,6 +158,7 @@ final class ShellWindowManager {
         withObservationTracking {
             _ = ShellState.shared.barPosition
             _ = ShellState.shared.glassStyleEnabled
+            _ = ShellState.shared.roseStyleEnabled
         } onChange: { [weak self] in
             Task { @MainActor in
                 BarPopupController.shared.dismiss(animated: false)
@@ -326,9 +327,11 @@ final class ShellWindowManager {
     private func resetWidgetPositions() {
         guard let screen = mainScreen ?? NSScreen.main ?? NSScreen.screens.first else { return }
         let state = ShellState.shared
-        let presetPositions: [String: [Double]]? = state.glassStyleEnabled
-            ? ShellState.preset3Positions()
-            : (state.activePresetID == "preset_2" ? ShellState.preset2Positions() : nil)
+        let presetPositions: [String: [Double]]? = state.roseStyleEnabled
+            ? ShellState.preset4Positions()
+            : (state.glassStyleEnabled
+               ? ShellState.preset3Positions()
+               : (state.activePresetID == "preset_2" ? ShellState.preset2Positions() : nil))
         isPositioningPanels = true
         for id in DesktopWidgetID.allCases {
             guard let panel = widgetPanels[id] else { continue }

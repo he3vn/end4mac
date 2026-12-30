@@ -226,7 +226,9 @@ struct DesktopWidgetPanelView: View {
 
     @ViewBuilder
     private func content(theme: MaterialTheme) -> some View {
-        if state.glassStyleEnabled {
+        if state.roseStyleEnabled {
+            roseContent(theme: theme)
+        } else if state.glassStyleEnabled {
             glassContent(theme: theme)
         } else {
             switch id {
@@ -282,6 +284,28 @@ struct DesktopWidgetPanelView: View {
         case .avatar:
             EmptyView()
             }
+        }
+    }
+
+    @ViewBuilder
+    private func roseContent(theme: MaterialTheme) -> some View {
+        switch id {
+        case .userCard: RoseUserCardWidget(theme: theme, state: state, monitor: monitor)
+        case .worldClock: RoseWorldClockWidget(now: now, city: monitor.cityDisplay)
+        case .imageConverter: RoseImageConverterWidget(theme: theme, state: state)
+        case .clock: RoseBigClockWidget(now: now)
+        case .media: RoseMediaWidget(theme: theme, monitor: monitor)
+        case .weather: RoseWeatherWidget(theme: theme, monitor: monitor)
+        case .calendar: RoseCalendarWidget(now: now)
+        case .cpu: RoseResourceTileWidget(title: "CPU", value: "\(monitor.cpuPercent)%", icon: "waveform.path")
+        case .ram: RoseResourceTileWidget(title: "RAM", value: "\(monitor.ramPercent)%", icon: "memorychip")
+        case .battery:
+            RoseResourceTileWidget(
+                title: "Battery",
+                value: monitor.hasBattery ? "\(monitor.batteryPercent)%" : "AC",
+                icon: monitor.isCharging ? "bolt.fill" : "battery.75"
+            )
+        case .avatar: RoseAvatarWidget(state: state)
         }
     }
 
@@ -1598,7 +1622,7 @@ private struct GlassUserCardWidget: View {
 /// and a small white hub on the card itself (no face, no ticks).
 // MARK: - User card wallpaper glass helpers
 
-private struct HostWindowFrameReader: NSViewRepresentable {
+struct HostWindowFrameReader: NSViewRepresentable {
     let onChange: (CGRect) -> Void
 
     final class Coordinator {
@@ -1635,7 +1659,7 @@ private struct HostWindowFrameReader: NSViewRepresentable {
 }
 
 @MainActor
-private final class GlassWallpaperCache {
+final class GlassWallpaperCache {
     static let shared = GlassWallpaperCache()
     private let cache = NSCache<NSString, NSImage>()
     private let context = CIContext(options: [.useSoftwareRenderer: false])
@@ -1683,15 +1707,68 @@ private final class GlassWallpaperCache {
             .translatedBy(x: -ciCrop.minX, y: -ciCrop.minY))
         let outRect = CGRect(origin: .zero, size: outputSize)
         guard let out = context.createCGImage(scaled, from: outRect) else { return nil }
-        let result = NSImage(cgImage: out, size: NSSize(width: 271, height: 215))
+        let result = NSImage(cgImage: out, size: NSSize(width: outputSize.width / 2, height: outputSize.height / 2))
+        cache.setObject(result, forKey: key)
+        return result
+    }
+
+    /// Preset 4 rose user-card backdrop. The reference card's frosted outer
+    /// area shows a warm, more strongly blurred slice of the wallpaper with
+    /// the planet glow up top and the lavender piano light pooled along the
+    /// bottom, so the left-column crop spans a taller region of the image and
+    /// is squashed behind the design-size glass.
+    func roseBackdrop(path: String, windowFrame: CGRect, revision: Int, designSize: CGSize) -> NSImage? {
+        let key = "rose|\(path)|\(windowFrame.minX),\(windowFrame.minY),\(windowFrame.width),\(windowFrame.height)|\(revision)|\(designSize.width)x\(designSize.height)" as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        guard let ns = NSImage(contentsOfFile: path) else { return nil }
+        var rect = CGRect(origin: .zero, size: ns.size)
+        guard let cg = ns.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return nil }
+        let iw = CGFloat(cg.width), ih = CGFloat(cg.height)
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let screenW = screen?.frame.width ?? 1920
+        let screenH = screen?.frame.height ?? 1080
+        let s = max(screenW / iw, screenH / ih)
+        let drawW = iw * s, drawH = ih * s
+        let offX = (screenW - drawW) / 2
+        let offY = (screenH - drawH) / 2
+        // Horizontal position follows the real window; vertically take a
+        // taller slice near the lower two-thirds of the wallpaper.
+        let x0 = (windowFrame.minX - offX) / s
+        let x1 = (windowFrame.maxX - offX) / s
+        let yTop = (screenH * 0.18 - offY) / s
+        let yBottom = (screenH * 0.86 - offY) / s
+        let crop = CGRect(x: x0, y: yTop, width: x1 - x0, height: yBottom - yTop)
+            .intersection(CGRect(x: 0, y: 0, width: iw, height: ih))
+        guard !crop.isNull, crop.width > 2, crop.height > 2 else { return nil }
+        let ciCrop = CGRect(x: crop.minX, y: ih - crop.maxY, width: crop.width, height: crop.height)
+        let input = CIImage(cgImage: cg).cropped(to: ciCrop)
+        let blurred = input.clampedToExtent()
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 90.0 / Double(s)])
+            .cropped(to: ciCrop)
+            .applyingFilter("CIColorControls", parameters: [
+                kCIInputSaturationKey: 1.10,
+                kCIInputBrightnessKey: 0.03,
+                kCIInputContrastKey: 1.02
+            ])
+        let outW = designSize.width * 2, outH = designSize.height * 2
+        let sx = outW / ciCrop.width, sy = outH / ciCrop.height
+        let scaled = blurred.transformed(by: CGAffineTransform(scaleX: sx, y: sy)
+            .translatedBy(x: -ciCrop.minX, y: -ciCrop.minY))
+        guard let out = context.createCGImage(scaled, from: CGRect(x: 0, y: 0, width: outW, height: outH)) else { return nil }
+        let result = NSImage(cgImage: out, size: NSSize(width: designSize.width, height: designSize.height))
         cache.setObject(result, forKey: key)
         return result
     }
 }
 
 @MainActor
-private func glassWallpaperCrop(path: String, windowFrame: CGRect, revision: Int) -> NSImage? {
-    GlassWallpaperCache.shared.image(path: path, windowFrame: windowFrame, revision: revision, outputSize: CGSize(width: 542, height: 430))
+func glassWallpaperCrop(path: String, windowFrame: CGRect, revision: Int, designSize: CGSize = CGSize(width: 271, height: 215)) -> NSImage? {
+    GlassWallpaperCache.shared.image(
+        path: path,
+        windowFrame: windowFrame,
+        revision: revision,
+        outputSize: CGSize(width: designSize.width * 2, height: designSize.height * 2)
+    )
 }
 
 private struct GlassAnalogClock: View {

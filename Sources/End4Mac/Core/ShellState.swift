@@ -170,6 +170,8 @@ struct ShellPreset: Identifiable, Codable, Equatable {
     /// Preset 3 / frame_010 "glass" layout: compact glass widgets and the
     /// raised bottom bar. Optional so older saved presets keep decoding.
     var glassStyle: Bool?
+    /// Preset 4 / frame_017 "rose" layout: rose glass widgets + top capsule bar.
+    var roseStyle: Bool?
 }
 
 struct ToastNotification: Identifiable, Equatable {
@@ -497,6 +499,10 @@ final class ShellState {
     var glassStyleEnabled: Bool = UserDefaults.standard.bool(forKey: "end4mac.glassStyleEnabled") {
         didSet { UserDefaults.standard.set(glassStyleEnabled, forKey: "end4mac.glassStyleEnabled") }
     }
+    /// Preset 4 (frame_017): rose glass widget layout + top capsule bar.
+    var roseStyleEnabled: Bool = UserDefaults.standard.bool(forKey: "end4mac.roseStyleEnabled") {
+        didSet { UserDefaults.standard.set(roseStyleEnabled, forKey: "end4mac.roseStyleEnabled") }
+    }
     var weatherThumbnailPath: String? = UserDefaults.standard.string(forKey: "end4mac.weatherThumbnailPath") {
         didSet {
             if let weatherThumbnailPath {
@@ -782,6 +788,47 @@ final class ShellState {
             }
         }
 
+        if let idx = presets.firstIndex(where: { $0.id == "preset_4" }) {
+            let needsUpgrade = presets[idx].roseStyle != true || presets[idx].glassStyle != true
+                || presets[idx].widgetPositions == nil
+            if needsUpgrade {
+                var p4 = presets[idx]
+                let wp4 = "/Users/papemalicksene/Downloads/hyprland/images/4.jpeg"
+                let face33 = "/Users/papemalicksene/Downloads/hyprland/avatar/33.jpg"
+                let face34 = "/Users/papemalicksene/Downloads/hyprland/avatar/34.webp"
+                if FileManager.default.fileExists(atPath: wp4) { p4.wallpaperPath = wp4 }
+                p4.name = "Preset 4"
+                p4.subtitle = "Rose • frame 017"
+                p4.seedHex = "#B85D5D"
+                p4.isDark = true
+                p4.scheme = .content
+                p4.barStyle = .hug
+                p4.groupStyle = .no
+                p4.barPosition = .top
+                p4.glassStyle = true
+                p4.roseStyle = true
+                p4.enabledWidgets = [.userCard, .worldClock, .imageConverter, .clock, .media, .weather, .cpu, .ram, .battery, .calendar, .avatar]
+                p4.widgetBackgroundHex = "#784238"
+                p4.widgetTextHex = "#FAD9D0"
+                p4.widgetAccentHex = "#EEB2A6"
+                p4.userCardCircleImagePath = hasEna ? enaAvatar : nil
+                p4.userCardAvatarImagePath = hasEna ? enaAvatar : nil
+                if FileManager.default.fileExists(atPath: face33) {
+                    p4.userCardCircleImagePath = face33
+                    p4.userCardAvatarImagePath = face33
+                }
+                p4.weatherThumbnailPath = FileManager.default.fileExists(atPath: face34) ? face34 : nil
+                p4.clockCompactStyle = true
+                p4.userCardCompactStyle = true
+                p4.widgetPositions = Self.preset4Positions()
+                presets[idx] = p4
+                if activePresetID == "preset_4" {
+                    applyPresetState(p4)
+                }
+                changed = true
+            }
+        }
+
         // Preset 3 avatar widget grew from 118 to 132pt beside the weather
         // card; move existing saved positions once so it keeps its gap.
         if activePresetID == "preset_3", !UserDefaults.standard.bool(forKey: "end4mac.preset3AvatarLarge") {
@@ -872,6 +919,23 @@ final class ShellState {
             "imageConverter": [1620, barTop - 16.0 - 251.0],
             "worldClock": [758, barTop - 18.0 - 117.0],
             "clock": [764, barTop - 18.0 - 117.0 - 134.0]
+        ]
+    }
+
+    /// frame_017.jpg 1080p layout (rose glass preset, top capsule bar).
+    static func preset4Positions() -> [String: [Double]] {
+        return [
+            "userCard": [12, 60],
+            "media": [744, 60],
+            "cpu": [1776, 60],
+            "ram": [1776, 192],
+            "battery": [1776, 324],
+            "calendar": [12, 576],
+            "worldClock": [12, 708],
+            "clock": [1500, 624],
+            "imageConverter": [1634, 576],
+            "weather": [1634, 840],
+            "avatar": [1522, 840]
         ]
     }
 
@@ -1107,6 +1171,50 @@ final class ShellState {
         if automaticTheme { applyAutomaticTheme(force: false) }
     }
 
+    /// Applies the saved look of a preset immediately (used by one-time
+    /// upgrades on launch, without the animated transition).
+    private func applyPresetState(_ preset: ShellPreset) {
+        activePresetID = preset.id
+        seedColorHex = preset.seedHex
+        isDark = preset.isDark
+        scheme = preset.scheme
+        barStyle = preset.barStyle
+        glassStyleEnabled = preset.glassStyle ?? false
+        roseStyleEnabled = preset.roseStyle ?? false
+        if preset.id == "preset_3" || preset.id == "preset_4" { converterFormat = "WEBP" }
+        if let gs = preset.groupStyle { groupStyle = gs }
+        if let bp = preset.barPosition { barPosition = bp }
+        if let widgets = preset.enabledWidgets { enabledWidgets = Set(widgets) }
+        if let bg = preset.widgetBackgroundHex { userCardBackgroundHex = bg }
+        if let txt = preset.widgetTextHex { userCardTextHex = txt }
+        if let acc = preset.widgetAccentHex { userCardAccentHex = acc }
+        userCardCircleImagePath = preset.userCardCircleImagePath
+        userCardAvatarImagePath = preset.userCardAvatarImagePath
+        weatherThumbnailPath = preset.weatherThumbnailPath
+        clockCompactStyle = preset.clockCompactStyle ?? false
+        userCardCompactStyle = preset.userCardCompactStyle ?? false
+        persistUserCard()
+        let resolvedPositions: [String: [Double]]? = preset.roseStyle == true
+            ? Self.preset4Positions()
+            : (preset.glassStyle == true ? Self.preset3Positions() : preset.widgetPositions)
+        if let positions = resolvedPositions,
+           let screen = NSScreen.main ?? NSScreen.screens.first {
+            let scale = max(0.55, min(1.0, screen.frame.height / 1080.0))
+            for (id, coords) in positions where coords.count == 2 {
+                let x = Double(screen.frame.minX) + coords[0] * Double(scale)
+                let top = coords[1] * Double(scale)
+                UserDefaults.standard.set(["x": x, "top": top], forKey: "end4mac.widget.\(id)")
+            }
+        }
+        if let wp = preset.wallpaperPath, FileManager.default.fileExists(atPath: wp) {
+            customWallpaperPath = wp
+            lastWallpaperChangeAt = Date()
+            wallpaperRevision &+= 1
+            recordRecentWallpaper(wp)
+        }
+        NotificationCenter.default.post(name: .animateWidgetPositions, object: nil)
+    }
+
     func applyPreset(_ preset: ShellPreset) {
         automaticTheme = false
         autoSeedWallpaperPath = nil
@@ -1119,7 +1227,8 @@ final class ShellState {
             scheme = preset.scheme
             barStyle = preset.barStyle
             glassStyleEnabled = preset.glassStyle ?? false
-            if preset.id == "preset_3" { converterFormat = "WEBP" }
+            roseStyleEnabled = preset.roseStyle ?? false
+            if preset.id == "preset_3" || preset.id == "preset_4" { converterFormat = "WEBP" }
             if let gs = preset.groupStyle { groupStyle = gs }
             if let bp = preset.barPosition { barPosition = bp }
             if let widgets = preset.enabledWidgets {
@@ -1142,7 +1251,8 @@ final class ShellState {
 
             let resolvedPositions: [String: [Double]]? = preset.id == "preset_2"
                 ? Self.preset2Positions()
-                : (preset.glassStyle == true ? Self.preset3Positions() : preset.widgetPositions)
+                : (preset.roseStyle == true ? Self.preset4Positions()
+                   : (preset.glassStyle == true ? Self.preset3Positions() : preset.widgetPositions))
             if let positions = resolvedPositions,
                let screen = NSScreen.main ?? NSScreen.screens.first {
                 let scale = max(0.55, min(1.0, screen.frame.height / 1080.0))
@@ -1186,7 +1296,7 @@ final class ShellState {
         let scale = max(0.55, min(1.0, (screen?.frame.height ?? 1080.0) / 1080.0))
         let minX = Double(screen?.frame.minX ?? 0)
         var positions: [String: [Double]] = [:]
-        let ids = ["userCard", "worldClock", "imageConverter", "clock", "media", "weather", "cpu", "ram", "battery", "calendar"]
+        let ids = ["userCard", "worldClock", "imageConverter", "clock", "media", "weather", "cpu", "ram", "battery", "calendar", "avatar"]
         for wid in ids {
             if let saved = UserDefaults.standard.dictionary(forKey: "end4mac.widget.\(wid)"),
                let x = saved["x"] as? Double, let top = saved["top"] as? Double {
@@ -1215,7 +1325,8 @@ final class ShellState {
             userCardCompactStyle: userCardCompactStyle,
             widgetPositions: positions.isEmpty ? nil : positions,
             isLocked: false,
-            glassStyle: glassStyleEnabled
+            glassStyle: glassStyleEnabled,
+            roseStyle: roseStyleEnabled
         )
     }
 
@@ -1256,6 +1367,20 @@ final class ShellState {
 
     /// On-screen design size for a desktop widget in the current style.
     func activeDesignSize(for id: DesktopWidgetID) -> CGSize {
+        if roseStyleEnabled {
+            // Measured 1:1 from frame_017.jpg at 1920x1080.
+            switch id {
+            case .userCard: return CGSize(width: 275, height: 252)
+            case .worldClock: return CGSize(width: 275, height: 251)
+            case .imageConverter: return CGSize(width: 275, height: 251)
+            case .clock: return CGSize(width: 150, height: 210)
+            case .media: return CGSize(width: 420, height: 120)
+            case .weather: return CGSize(width: 275, height: 119)
+            case .cpu, .ram, .battery: return CGSize(width: 131, height: 120)
+            case .calendar: return CGSize(width: 275, height: 118)
+            case .avatar: return CGSize(width: 111, height: 120)
+            }
+        }
         if glassStyleEnabled {
             // Measured 1:1 from frame_010.jpg at 1920x1080.
             switch id {

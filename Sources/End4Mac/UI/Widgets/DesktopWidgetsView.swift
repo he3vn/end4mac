@@ -1579,7 +1579,7 @@ private struct GlassAnalogClock: View {
             let hour = Double((comps.hour ?? 0) % 12) + Double(comps.minute ?? 0) / 60.0
             let minute = Double(comps.minute ?? 0) + Double(comps.second ?? 0) / 60.0
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let style = StrokeStyle(lineWidth: 2.0, lineCap: .round)
+            let style = StrokeStyle(lineWidth: 1.9, lineCap: .round)
 
             func hand(_ angleDegrees: Double, length: CGFloat) -> Path {
                 let angle = (angleDegrees - 90) * .pi / 180
@@ -1588,9 +1588,9 @@ private struct GlassAnalogClock: View {
                 p.addLine(to: CGPoint(x: center.x + cos(angle) * length, y: center.y + sin(angle) * length))
                 return p
             }
-            context.stroke(hand(hour * 30, length: 13), with: .color(.white.opacity(0.90)), style: style)
-            context.stroke(hand(minute * 6, length: 19), with: .color(.white.opacity(0.90)), style: style)
-            let dot = CGRect(x: center.x - 3, y: center.y - 3, width: 6, height: 6)
+            context.stroke(hand(hour * 30, length: 19), with: .color(.white.opacity(0.90)), style: style)
+            context.stroke(hand(minute * 6, length: 29), with: .color(.white.opacity(0.90)), style: style)
+            let dot = CGRect(x: center.x - 3.4, y: center.y - 3.4, width: 6.8, height: 6.8)
             context.fill(Path(ellipseIn: dot), with: .color(.white.opacity(0.93)))
         }
     }
@@ -1613,8 +1613,8 @@ private struct GlassWorldClockWidget: View {
                 let tz = TimeZone(identifier: city.zone) ?? .current
                 ZStack(alignment: .top) {
                     GlassAnalogClock(date: now, timeZone: tz)
-                        .frame(width: 44, height: 44)
-                        .offset(y: 22)
+                        .frame(width: 64, height: 64)
+                        .offset(x: 2, y: 27)
                     GlassLabel(city.name, size: 12.0, weight: .regular, scale: 1.0, color: GlassPalette.secondary.opacity(0.90))
                         .offset(y: 75)
                 }

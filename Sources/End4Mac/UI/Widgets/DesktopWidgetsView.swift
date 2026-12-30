@@ -1433,6 +1433,7 @@ private struct GlassUserCardWidget: View {
     let theme: MaterialTheme
     var state: ShellState
     var monitor: SystemMonitor
+    @State private var hostFrame: CGRect = .zero
 
     private var displayName: String {
         let custom = state.userCardName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1452,9 +1453,22 @@ private struct GlassUserCardWidget: View {
         let ink = GlassPalette.ink
         let light = GlassPalette.light
         ZStack(alignment: .topLeading) {
-            // Outer area is fully transparent so the wallpaper shows through;
-            // only the inset slate panel is drawn.
-            if !state.transparencyEnabled {
+            // Outer frosted glass: a blurred, slightly brightened crop of the
+            // actual wallpaper behind this window, so the card reads as a
+            // transparent rounded glass container like the reference.
+            if state.transparencyEnabled, let path = state.effectiveWallpaperPath, !hostFrame.isEmpty {
+                if let img = glassWallpaperCrop(path: path, windowFrame: hostFrame, revision: state.wallpaperRevision) {
+                    Image(nsImage: img)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 271, height: 215)
+                    Color.white.opacity(0.04)
+                        .frame(width: 271, height: 215)
+                } else {
+                    VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
+                        .frame(width: 271, height: 215)
+                }
+            } else {
                 GlassPalette.card.frame(width: 271, height: 215)
             }
 
@@ -1547,7 +1561,18 @@ private struct GlassUserCardWidget: View {
             .offset(x: 35, y: 146)
         }
         .frame(width: 271, height: 215, alignment: .topLeading)
+        .background(
+            HostWindowFrameReader { frame in
+                if hostFrame != frame { hostFrame = frame }
+            }
+            .allowsHitTesting(false)
+        )
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.07), lineWidth: 0.8)
+                .allowsHitTesting(false)
+        )
     }
 
     private func lockScreen() {
@@ -1569,6 +1594,104 @@ private struct GlassUserCardWidget: View {
 
 /// Hand-only analog clock from the world-clock capsule: two thin white hands
 /// and a small white hub on the card itself (no face, no ticks).
+// MARK: - User card wallpaper glass helpers
+
+private struct HostWindowFrameReader: NSViewRepresentable {
+    let onChange: (CGRect) -> Void
+
+    final class Coordinator {
+        var last: CGRect = .null
+        var onChange: (CGRect) -> Void = { _ in }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSView {
+        context.coordinator.onChange = onChange
+        let view = NSView()
+        DispatchQueue.main.async { [weak view] in
+            guard let w = view?.window else { return }
+            Self.report(w.frame, context.coordinator)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.onChange = onChange
+        DispatchQueue.main.async { [weak nsView] in
+            guard let w = nsView?.window else { return }
+            Self.report(w.frame, context.coordinator)
+        }
+    }
+
+    private static func report(_ frame: CGRect, _ c: Coordinator) {
+        if c.last != frame {
+            c.last = frame
+            c.onChange(frame)
+        }
+    }
+}
+
+@MainActor
+private final class GlassWallpaperCache {
+    static let shared = GlassWallpaperCache()
+    private let cache = NSCache<NSString, NSImage>()
+    private let context = CIContext(options: [.useSoftwareRenderer: false])
+
+    func image(path: String, windowFrame: CGRect, revision: Int, outputSize: CGSize) -> NSImage? {
+        let key = "\(path)|\(windowFrame.minX),\(windowFrame.minY),\(windowFrame.width),\(windowFrame.height)|\(revision)|\(outputSize.width)x\(outputSize.height)" as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        guard let ns = NSImage(contentsOfFile: path) else { return nil }
+        var rect = CGRect(origin: .zero, size: ns.size)
+        guard let cg = ns.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return nil }
+        let iw = CGFloat(cg.width), ih = CGFloat(cg.height)
+
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let screenW = screen?.frame.width ?? 1920
+        let screenH = screen?.frame.height ?? 1080
+        // Fill-screen scaling of the wallpaper (top-left origin in screen points).
+        let s = max(screenW / iw, screenH / ih)
+        let drawW = iw * s, drawH = ih * s
+        let offX = (screenW - drawW) / 2
+        let offY = (screenH - drawH) / 2
+        let topY = screenH - windowFrame.maxY
+        let x0 = (windowFrame.minX - offX) / s
+        let y0 = (topY - offY) / s
+        let wpts = windowFrame.width, hpts = windowFrame.height
+        let crop = CGRect(x: x0, y: y0, width: wpts / s, height: hpts / s)
+            .intersection(CGRect(x: 0, y: 0, width: iw, height: ih))
+        guard !crop.isNull, crop.width > 2, crop.height > 2 else { return nil }
+
+        // CGImage crop uses a top-left origin; CIImage uses bottom-left.
+        let ciCrop = CGRect(x: crop.minX, y: ih - crop.maxY, width: crop.width, height: crop.height)
+        let input = CIImage(cgImage: cg).cropped(to: ciCrop)
+        // Strong frosted blur (~14pt) with a slight lift, like the reference.
+        let radius = 15.0 / Double(s)
+        let clamped = input.clampedToExtent()
+        let blurred = clamped
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radius])
+            .cropped(to: ciCrop)
+            .applyingFilter("CIColorControls", parameters: [
+                kCIInputSaturationKey: 1.08,
+                kCIInputBrightnessKey: 0.055,
+                kCIInputContrastKey: 1.03
+            ])
+        let scaleOut = outputSize.width / ciCrop.width
+        let scaled = blurred.transformed(by: CGAffineTransform(scaleX: scaleOut, y: scaleOut)
+            .translatedBy(x: -ciCrop.minX, y: -ciCrop.minY))
+        let outRect = CGRect(origin: .zero, size: outputSize)
+        guard let out = context.createCGImage(scaled, from: outRect) else { return nil }
+        let result = NSImage(cgImage: out, size: NSSize(width: 271, height: 215))
+        cache.setObject(result, forKey: key)
+        return result
+    }
+}
+
+@MainActor
+private func glassWallpaperCrop(path: String, windowFrame: CGRect, revision: Int) -> NSImage? {
+    GlassWallpaperCache.shared.image(path: path, windowFrame: windowFrame, revision: revision, outputSize: CGSize(width: 542, height: 430))
+}
+
 private struct GlassAnalogClock: View {
     let date: Date
     let timeZone: TimeZone

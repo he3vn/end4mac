@@ -1435,7 +1435,6 @@ private struct GlassUserCardWidget: View {
     var monitor: SystemMonitor
 
     private var displayName: String {
-        if state.activePresetID == "preset_3" { return "blapples@blapples" }
         let custom = state.userCardName.trimmingCharacters(in: .whitespacesAndNewlines)
         return custom.isEmpty ? monitor.usernameAtHost : custom
     }
@@ -1444,7 +1443,6 @@ private struct GlassUserCardWidget: View {
         return custom.isEmpty ? monitor.weatherQuip : custom
     }
     private var statusLine: String {
-        if state.activePresetID == "preset_3" { return "Up • 1m" }
         let custom = state.userCardStatus.trimmingCharacters(in: .whitespacesAndNewlines)
         if !custom.isEmpty { return custom }
         return state.statusMode == "Uptime" ? monitor.uptimeText : monitor.macOSVersion
@@ -1454,16 +1452,11 @@ private struct GlassUserCardWidget: View {
         let ink = GlassPalette.ink
         let light = GlassPalette.light
         ZStack(alignment: .topLeading) {
-            // Outer glass: transparent frosted wallpaper blur (no dark tint),
-            // like the reference card where the wallpaper shows through.
-            ZStack {
-                if state.transparencyEnabled {
-                    VisualEffectBlur(material: .underWindowBackground, blendingMode: .behindWindow)
-                } else {
-                    GlassPalette.card
-                }
+            // Outer area is fully transparent so the wallpaper shows through;
+            // only the inset slate panel is drawn.
+            if !state.transparencyEnabled {
+                GlassPalette.card.frame(width: 271, height: 215)
             }
-            .frame(width: 271, height: 215)
 
             // Inset slate panel with all-round rounded corners.
             RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -1490,10 +1483,10 @@ private struct GlassUserCardWidget: View {
             .frame(width: 66, height: 66)
             .offset(x: 38, y: 22)
 
-            GlassLabel(displayName, size: 15.4, weight: .medium, scale: state.activePresetID == "preset_3" ? 0.94 : 0.90, color: ink.opacity(0.82))
+            GlassLabel(displayName, size: 15.4, weight: .medium, scale: 0.90, color: ink.opacity(0.82))
                 .offset(x: 121, y: 58)
 
-            GlassLabel(statusLine, size: state.activePresetID == "preset_3" ? 13.2 : 12.6, weight: .regular, scale: state.activePresetID == "preset_3" ? 1.0 : 0.86, color: GlassPalette.secondary.opacity(0.68))
+            GlassLabel(statusLine, size: 12.6, weight: .regular, scale: 0.86, color: GlassPalette.secondary.opacity(0.68))
                 .offset(x: 121, y: 79)
 
             HStack(spacing: 8) {

@@ -433,10 +433,9 @@ struct TopBarView: View {
         let chip = Color(red: 78.0 / 255, green: 82.0 / 255, blue: 95.0 / 255).opacity(0.90)
         let whiteChip = Color(red: 191.0 / 255, green: 193.0 / 255, blue: 209.0 / 255)
         let darkInk = Color(red: 0.16, green: 0.17, blue: 0.22)
-        let isPreset3 = state.activePresetID == "preset_3"
-        let displayName: String = isPreset3 ? "blapples" : (state.userCardName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let displayName = state.userCardName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? monitor.usernameAtHost
-            : state.userCardName)
+            : state.userCardName
         let customStatus = state.userCardStatus.trimmingCharacters(in: .whitespacesAndNewlines)
         // The bar shows the OS name under the user name on frame_010 (the
         // user card itself shows uptime when statusMode is Uptime).
@@ -446,7 +445,7 @@ struct TopBarView: View {
             let version = (parts.dropFirst().first ?? "").split(separator: ".").prefix(2).joined(separator: ".")
             return version.isEmpty ? String(first) : "\(first) \(version)"
         }()
-        let statusLine = isPreset3 ? "CachyOS" : (customStatus.isEmpty ? osLabel : customStatus)
+        let statusLine = customStatus.isEmpty ? osLabel : customStatus
 
         return ZStack {
             // Left cluster: Desktop Menu disc, quick tools, dotted leader pill

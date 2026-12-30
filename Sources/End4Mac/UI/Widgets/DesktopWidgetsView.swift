@@ -1453,25 +1453,26 @@ private struct GlassUserCardWidget: View {
         let ink = GlassPalette.ink
         let light = GlassPalette.light
         ZStack(alignment: .topLeading) {
-            // Outer frosted glass: transparent blurred crop of the actual
-            // wallpaper behind this window (blur + saturation lift so the
-            // background colours still read through), like frame_010.
-            if state.transparencyEnabled, let path = state.effectiveWallpaperPath, !hostFrame.isEmpty {
-                if let img = glassWallpaperCrop(path: path, windowFrame: hostFrame, revision: state.wallpaperRevision) {
-                    Image(nsImage: img)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: 271, height: 215)
-                        .opacity(0.82)
-                    Color.white.opacity(0.02)
-                        .frame(width: 271, height: 215)
-                } else {
+            // Outer frosted glass: live backdrop blur (the same HUD glass
+            // effect Preset 1's user card uses) plus a heavily blurred crop of
+            // the wallpaper behind this window, so the background colours
+            // glow through the rounded glass container like frame_010.
+            ZStack {
+                if state.transparencyEnabled {
                     VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
-                        .frame(width: 271, height: 215)
+                    if let path = state.effectiveWallpaperPath, !hostFrame.isEmpty,
+                       let img = glassWallpaperCrop(path: path, windowFrame: hostFrame, revision: state.wallpaperRevision) {
+                        Image(nsImage: img)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(width: 271, height: 215)
+                    }
+                    Color.white.opacity(0.02)
+                } else {
+                    GlassPalette.card
                 }
-            } else {
-                GlassPalette.card.frame(width: 271, height: 215)
             }
+            .frame(width: 271, height: 215)
 
             // Inset slate panel with all-round rounded corners.
             RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -1571,7 +1572,7 @@ private struct GlassUserCardWidget: View {
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.07), lineWidth: 0.8)
+                .strokeBorder(Color.white.opacity(0.06), lineWidth: 1.0)
                 .allowsHitTesting(false)
         )
     }
@@ -1667,15 +1668,15 @@ private final class GlassWallpaperCache {
         let ciCrop = CGRect(x: crop.minX, y: ih - crop.maxY, width: crop.width, height: crop.height)
         let input = CIImage(cgImage: cg).cropped(to: ciCrop)
         // Strong frosted blur (~14pt) with a slight lift, like the reference.
-        let radius = 22.0 / Double(s)
+        let radius = 26.0 / Double(s)
         let clamped = input.clampedToExtent()
         let blurred = clamped
             .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radius])
             .cropped(to: ciCrop)
             .applyingFilter("CIColorControls", parameters: [
-                kCIInputSaturationKey: 1.25,
-                kCIInputBrightnessKey: 0.05,
-                kCIInputContrastKey: 1.03
+                kCIInputSaturationKey: 1.30,
+                kCIInputBrightnessKey: 0.06,
+                kCIInputContrastKey: 1.04
             ])
         let scaleOut = outputSize.width / ciCrop.width
         let scaled = blurred.transformed(by: CGAffineTransform(scaleX: scaleOut, y: scaleOut)

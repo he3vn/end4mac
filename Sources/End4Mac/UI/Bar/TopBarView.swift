@@ -433,6 +433,10 @@ struct TopBarView: View {
         let light = RosePalette.light
         let softInk = RosePalette.secondary
         let chip = RosePalette.card.opacity(0.97)
+        let chipFill = LinearGradient(
+            colors: [Color(red: 0.505, green: 0.295, blue: 0.255), Color(red: 0.455, green: 0.247, blue: 0.212)],
+            startPoint: .top, endPoint: .bottom
+        )
         let darkShell = Color(red: 43.0 / 255, green: 37.0 / 255, blue: 36.0 / 255).opacity(0.95)
         let darkInk = RosePalette.darkInk
 
@@ -451,97 +455,101 @@ struct TopBarView: View {
         return ZStack {
             // Left cluster: dark capsule with power disc, 4 tools, coral leader
             ZStack(alignment: .topLeading) {
-                Capsule().fill(darkShell).frame(width: 303, height: 30)
+                Capsule().fill(darkShell).frame(width: 303, height: 31)
 
                 Button {
                     DesktopMenuController.shared.toggle(at: NSEvent.mouseLocation)
                 } label: {
                     ZStack {
-                        Circle().fill(light).frame(width: 24, height: 24)
+                        Circle()
+                            .fill(light)
+                            .frame(width: 24, height: 24)
                         Image(systemName: "chevron.left.forwardslash.chevron.right")
-                            .font(.system(size: 8.6, weight: .bold))
+                            .font(.system(size: 7.8, weight: .bold))
                             .foregroundStyle(darkInk)
                     }
                     .frame(width: 24, height: 24)
                     .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .offset(x: 3.75, y: 3)
+                .offset(x: 7, y: 3.5)
                 .help("Desktop Menu (Wallpapers & Widgets)")
 
-                roseToolButton("camera.aperture", color: ink.opacity(0.56), help: "Mission Control") { quick.openMissionControl() }
-                    .offset(x: 36, y: 3)
-                roseToolButton("music.note", color: light.opacity(0.54), help: "Media") { openPopup(.media) }
-                    .offset(x: 67.5, y: 3)
-                roseToolButton("square.and.pencil", color: ink.opacity(0.52), help: "Settings") {
+                roseToolButton("camera.aperture", color: ink.opacity(0.25), help: "Mission Control") { quick.openMissionControl() }
+                    .offset(x: 36, y: 3.5)
+                roseToolButton("music.note", color: light.opacity(0.21), help: "Media") { openPopup(.media) }
+                    .offset(x: 67.5, y: 3.5)
+                roseToolButton("square.and.pencil", color: ink.opacity(0.23), help: "Settings") {
                     BarPopupController.shared.dismiss(animated: false)
                     state.showSettingsWindow = true
                 }
-                    .offset(x: 96, y: 3)
+                    .offset(x: 96, y: 3.5)
                 Button {
                     DesktopMenuController.shared.toggle(at: NSEvent.mouseLocation)
                 } label: {
-                    RosePhotoToolGlyph(color: ink.opacity(0.54))
-                        .frame(width: 15, height: 15)
+                    RosePhotoToolGlyph(color: ink.opacity(0.23))
+                        .frame(width: 13, height: 13)
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Wallpapers & Presets")
-                .offset(x: 127.5, y: 3)
+                .offset(x: 127.5, y: 3.5)
 
-                roseLeaderPill(width: 144, height: 24, fill: chip, dotColor: light.opacity(0.58))
-                    .offset(x: 156, y: 3)
+                roseLeaderPill(width: 144, height: 24, fill: chipFill, dotColor: light.opacity(0.40))
+                    .offset(x: 156, y: 3.5)
             }
-            .frame(width: 303, height: 30)
+            .frame(width: 303, height: 31)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .offset(x: 6, y: 2)
+            .offset(x: 6, y: 2.5)
 
             // Center cluster: workspace, input, date/time, profile — dead center
-            HStack(spacing: 5) {
+            HStack(spacing: 0) {
                 Button {
                     quick.openMissionControl()
                 } label: {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 6) {
                         ZStack {
                             Circle().fill(light).frame(width: 22, height: 22)
-                            Image(systemName: "globe")
-                                .font(.system(size: 9.8, weight: .bold))
+                            Image(systemName: "camera.aperture")
+                                .font(.system(size: 11.8, weight: .bold))
                                 .foregroundStyle(darkInk)
                         }
-                        GlassLabel("\(spaces.activeIndex)", size: 15.0, weight: .medium, scale: 0.96, color: light.opacity(0.82))
+                        GlassLabel("\(spaces.activeIndex)", size: 14.8, weight: .medium, scale: 0.96, color: light.opacity(0.84))
                     }
-                    .padding(.leading, 4)
-                    .frame(width: 58, height: 30, alignment: .leading)
-                    .background(Capsule().fill(chip))
+                    .padding(.leading, 6)
+                    .frame(width: 58, height: 31, alignment: .leading)
+                    .background(Capsule().fill(chipFill))
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .help("Workspace \(spaces.activeIndex) — Mission Control")
 
-                GlassLabel(inputLanguage, size: 11.8, weight: .medium, scale: 0.98, color: light.opacity(0.68))
-                    .frame(width: 33, height: 30)
-                    .background(Capsule().fill(chip))
+                GlassLabel(inputLanguage, size: 12.8, weight: .medium, scale: 0.98, color: light.opacity(0.70))
+                    .frame(width: 33, height: 31)
+                    .background(Capsule().fill(chipFill))
+                    .padding(.leading, 4.5)
                     .help("Input source")
 
                 Button {
                     openPopup(.clock)
                 } label: {
-                    HStack(spacing: 4) {
-                        GlassLabel(roseDate(now), size: 13.5, weight: .regular, scale: 0.98, color: light.opacity(0.84))
+                    HStack(spacing: 0) {
+                        GlassLabel(roseDate(now), size: 14.2, weight: .regular, scale: 1.02, color: light.opacity(0.86))
                         Spacer(minLength: 0)
-                        GlassLabel(roseTime(now), size: 12.9, weight: .bold, scale: 0.94, color: darkInk.opacity(0.95))
-                            .frame(width: 46, height: 22)
+                        GlassLabel(roseTime(now), size: 12.8, weight: .bold, scale: 0.94, color: darkInk.opacity(0.95))
+                            .frame(width: 56, height: 22)
                             .background(Capsule().fill(light))
                     }
                     .padding(.leading, 9)
-                    .padding(.trailing, 7)
-                    .frame(width: 145, height: 30)
-                    .background(Capsule().fill(chip))
+                    .padding(.trailing, 5)
+                    .frame(width: 145, height: 31)
+                    .background(Capsule().fill(chipFill))
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .barPopupAnchor(.clock)
+                .padding(.leading, 4.5)
                 .help("Date & time")
 
                 Button {
@@ -549,7 +557,7 @@ struct TopBarView: View {
                     state.selectedSettingsTab = .profile
                     state.showSettingsWindow = true
                 } label: {
-                    HStack(spacing: 3) {
+                    HStack(spacing: 5) {
                         Group {
                             if let img = state.userCardAvatarImage {
                                 Image(nsImage: img).resizable().interpolation(.high).scaledToFill()
@@ -557,60 +565,69 @@ struct TopBarView: View {
                                 Image(systemName: "person.fill").font(.system(size: 11))
                             }
                         }
-                        .frame(width: 28, height: 28)
+                        .frame(width: 26, height: 26)
                         .clipShape(Circle())
 
-                        VStack(alignment: .leading, spacing: -1.5) {
+                        VStack(alignment: .leading, spacing: -1) {
                             Text(displayName)
-                                .font(GlassFont.rubik(12.4, .semibold))
-                                .foregroundStyle(light.opacity(0.84))
+                                .font(GlassFont.rubik(11.5, .medium))
+                                .foregroundStyle(light.opacity(0.80))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.68)
                             Text(profileSub)
-                                .font(GlassFont.rubik(10.8, .regular))
-                                .foregroundStyle(softInk.opacity(0.64))
+                                .font(GlassFont.rubik(11.0, .regular))
+                                .foregroundStyle(softInk.opacity(0.70))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.62)
                         }
-                        .frame(width: 55, alignment: .leading)
+                        .frame(width: 54, alignment: .leading)
                     }
-                    .padding(.leading, 2)
-                    .padding(.trailing, 2)
-                    .frame(width: 92, height: 30)
-                    .background(Capsule().fill(chip))
+                    .padding(.leading, 4)
+                    .padding(.trailing, 2.5)
+                    .frame(width: 91.5, height: 31)
+                    .background(
+                        Capsule().fill(
+                            LinearGradient(
+                                colors: [Color(red: 0.40, green: 0.30, blue: 0.285), Color(red: 0.53, green: 0.42, blue: 0.405)],
+                                startPoint: .top, endPoint: .bottom
+                            )
+                        )
+                    )
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .padding(.leading, 11.5)
                 .help("Open Avatar & Profile Settings")
             }
             .frame(maxWidth: .infinity, alignment: .center)
-            .offset(y: 2)
+            .offset(y: 2.5)
 
             // Right cluster: leader, weather, battery, coral system capsule, power seal
-            HStack(spacing: 5) {
-                roseLeaderPill(width: 142, height: 24, fill: chip, dotColor: light.opacity(0.58))
+            HStack(spacing: 0) {
+                roseLeaderPill(width: 141, height: 24, fill: chipFill, dotColor: light.opacity(0.40))
 
                 Button {
                     openPopup(.weather)
                 } label: {
                     HStack(spacing: 0) {
-                        GlassLabel(monitor.temperatureText, size: 13.2, weight: .medium, scale: 0.97, color: light.opacity(0.64))
+                        GlassLabel(monitor.temperatureText, size: 12.8, weight: .regular, scale: 0.92, color: light.opacity(0.62))
                         Spacer(minLength: 0)
                         ZStack {
                             Circle().fill(light).frame(width: 24, height: 24)
                             Image(systemName: monitor.weatherSymbolName)
-                                .font(.system(size: 11.6, weight: .semibold))
+                                .font(.system(size: 11.4, weight: .semibold))
                                 .foregroundStyle(darkInk)
                         }
                     }
-                    .padding(.leading, 10)
-                    .padding(.trailing, 4)
-                    .frame(width: 76, height: 30)
-                    .background(Capsule().fill(chip))
+                    .padding(.leading, 9.5)
+                    .padding(.trailing, 4.5)
+                    .frame(width: 75, height: 31)
+                    .background(Capsule().fill(chipFill))
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .barPopupAnchor(.weather)
+                .padding(.leading, 6)
                 .help(monitor.hasWeather ? "\(monitor.cityDisplay) • \(monitor.weatherCondition)" : "Weather")
 
                 Button {
@@ -619,55 +636,65 @@ struct TopBarView: View {
                     ZStack {
                         if monitor.hasBattery {
                             let pct = max(0, min(100, monitor.batteryPercent))
+                            let bodyW: CGFloat = 25, bodyH: CGFloat = 18
                             ZStack {
-                                RoundedRectangle(cornerRadius: 4.2, style: .continuous)
-                                    .fill(light)
-                                    .frame(width: 17, height: 15)
+                                ZStack(alignment: .leading) {
+                                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                        .fill(light.opacity(0.34))
+                                        .frame(width: bodyW, height: bodyH)
+                                    Rectangle()
+                                        .fill(light)
+                                        .frame(width: max(4, bodyW * CGFloat(pct) / 100), height: bodyH)
+                                }
+                                .frame(width: bodyW, height: bodyH)
+                                .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                                 Text("\(pct)")
-                                    .font(GlassFont.rubik(10.6, .bold))
+                                    .font(GlassFont.rubik(12.0, .medium))
                                     .monospacedDigit()
-                                    .foregroundStyle(darkInk.opacity(0.95))
+                                    .foregroundStyle(darkInk.opacity(0.62))
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.6)
-                                    .frame(width: 17, height: 15)
+                                    .frame(width: bodyW, height: bodyH)
                             }
-                            .offset(x: -2.5)
+                            .frame(width: bodyW, height: bodyH)
+                            .offset(x: -4.5)
                             RoundedRectangle(cornerRadius: 1.2, style: .continuous)
                                 .fill(light.opacity(monitor.isCharging ? 1.0 : 0.9))
-                                .frame(width: 2.4, height: 7.5)
-                                .offset(x: 8.5)
+                                .frame(width: 2.4, height: 8.0)
+                                .offset(x: 10.25)
                         } else {
                             Image(systemName: "bolt.fill")
-                                .font(.system(size: 12, weight: .bold))
+                                .font(.system(size: 12, weight: .regular))
                                 .foregroundStyle(light)
                         }
                     }
-                    .frame(width: 47, height: 30)
-                    .background(Capsule().fill(chip))
+                    .frame(width: 47, height: 31)
+                    .background(Capsule().fill(chipFill))
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .barPopupAnchor(.battery)
+                .padding(.leading, 6)
                 .help("Battery • \(monitor.batteryPercent)%\(monitor.isCharging ? " • Charging" : "")")
 
                 HStack(spacing: 0) {
                     roseSystemIcon(
                         monitor.isMuted || monitor.volumePercent == 0
-                            ? "speaker.slash.fill"
-                            : (monitor.volumePercent < 34 ? "speaker.wave.1.fill"
-                               : (monitor.volumePercent < 67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill")),
+                            ? "speaker.slash"
+                            : (monitor.volumePercent < 34 ? "speaker.wave.1"
+                               : (monitor.volumePercent < 67 ? "speaker.wave.2" : "speaker.wave.3")),
                         help: "Volume \(monitor.volumePercent)%",
-                        darkInk: darkInk
+                        darkInk: darkInk.opacity(0.85)
                     ) { openPopup(.sound) }
                     .barPopupAnchor(.sound)
 
                     roseSystemIcon(
-                        monitor.micMuted ? "mic.slash.fill" : "mic.fill",
+                        monitor.micMuted ? "mic.slash" : "mic",
                         help: monitor.micMuted ? "Microphone muted — sound controls" : "Microphone on — sound controls",
-                        darkInk: darkInk
+                        darkInk: darkInk.opacity(0.85)
                     ) { openPopup(.sound) }
 
-                    roseSystemIcon(quick.wifiPower ? "wifi" : "wifi.slash", help: "Wi‑Fi & quick toggles", darkInk: darkInk) {
+                    roseSystemIcon(quick.wifiPower ? "wifi" : "wifi.slash", help: "Wi‑Fi & quick toggles", darkInk: darkInk.opacity(0.85)) {
                         openPopup(.quickToggles)
                     }
                     .barPopupAnchor(.quickToggles)
@@ -676,17 +703,17 @@ struct TopBarView: View {
                         quick.toggleBluetooth()
                     } label: {
                         BluetoothGlyph()
-                            .stroke(style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                            .stroke(style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
                             .frame(width: 9.0, height: 12.0)
                             .opacity(quick.bluetoothPower ? 1.0 : 0.42)
-                            .frame(width: 23.6, height: 30)
+                            .frame(width: 23.2, height: 31)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(darkInk)
+                    .foregroundStyle(darkInk.opacity(0.85))
                     .help(quick.bluetoothPower ? "Bluetooth on — click to turn off" : "Bluetooth off — click to turn on")
 
-                    roseSystemIcon("bell.fill", help: "Notifications", darkInk: darkInk) {
+                    roseSystemIcon("bell.fill", help: "Notifications", darkInk: darkInk.opacity(0.85)) {
                         if !BarPopupController.shared.isShowing(.notifications) {
                             state.unreadNotificationCount = 0
                         }
@@ -694,31 +721,33 @@ struct TopBarView: View {
                     }
                     .barPopupAnchor(.notifications)
                 }
-                .frame(width: 118, height: 30)
-                .background(Capsule().fill(light))
+                .frame(width: 116, height: 31)
+                .background(Capsule().fill(Color(red: 0.945, green: 0.695, blue: 0.64)))
+                .padding(.leading, 4)
 
                 Button {
                     PowerMenuPresenter.present()
                 } label: {
                     ZStack {
-                        RosetteShape(lobes: 8, amplitude: 0.075)
+                        RosetteShape(lobes: 12, amplitude: 0.04)
                             .fill(light)
                             .frame(width: 30, height: 30)
                         Circle()
-                            .fill(darkInk.opacity(0.92))
-                            .frame(width: 18, height: 18)
+                            .fill(darkInk.opacity(0.94))
+                            .frame(width: 20.5, height: 20.5)
                         Image(systemName: "power")
-                            .font(.system(size: 10.5, weight: .bold))
+                            .font(.system(size: 12.0, weight: .bold))
                             .foregroundStyle(light)
                     }
                     .frame(width: 30, height: 30)
                     .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
+                .padding(.leading, 4.5)
                 .help("Power options (Lock, Sleep, Restart, Shut Down)")
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
-            .offset(x: -10, y: 2)
+            .offset(x: -12, y: 2.5)
         }
         .frame(maxWidth: .infinity, maxHeight: 44)
         .coordinateSpace(name: "end4mac.bar")
@@ -729,19 +758,28 @@ struct TopBarView: View {
     private func roseSystemIcon(_ symbol: String, help: String, darkInk: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 11.2, weight: .medium))
+                .font(.system(size: 11.0, weight: .regular))
                 .foregroundStyle(darkInk)
-                .frame(width: 23.6, height: 30)
+                .frame(width: 23.2, height: 31)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(help)
     }
 
+    private func roseToolSize(_ symbol: String) -> CGFloat {
+        switch symbol {
+        case "camera.aperture": return 12.2
+        case "music.note": return 12.6
+        case "square.and.pencil": return 12.0
+        default: return 12.4
+        }
+    }
+
     private func roseToolButton(_ symbol: String, color: Color, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13.2, weight: .regular))
+                .font(.system(size: roseToolSize(symbol), weight: .regular))
                 .foregroundStyle(color)
                 .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
@@ -750,10 +788,10 @@ struct TopBarView: View {
         .help(help)
     }
 
-    private func roseLeaderPill(width: CGFloat, height: CGFloat, fill: Color, dotColor: Color) -> some View {
+    private func roseLeaderPill<F: ShapeStyle>(width: CGFloat, height: CGFloat, fill: F, dotColor: Color) -> some View {
         ZStack {
             Capsule().fill(fill)
-            DottedLeader(dash: [1.1, 5.7], lineWidth: 1.65, dotColor: dotColor)
+            DottedLeader(dash: [1.0, 4.9], lineWidth: 1.5, dotColor: dotColor)
                 .frame(width: max(24, width - 16), height: 10)
         }
         .frame(width: width, height: height)

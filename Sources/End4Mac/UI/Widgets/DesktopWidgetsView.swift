@@ -1712,13 +1712,13 @@ final class GlassWallpaperCache {
         return result
     }
 
-    /// Preset 4 rose user-card backdrop. The reference card's frosted outer
-    /// area shows a warm, more strongly blurred slice of the wallpaper with
-    /// the planet glow up top and the lavender piano light pooled along the
-    /// bottom, so the left-column crop spans a taller region of the image and
-    /// is squashed behind the design-size glass.
+    /// Preset 4 rose user-card backdrop: a live frosted blur of the wallpaper
+    /// sitting behind the card (with a slight downward refraction and padding
+    /// so the planet's orange bleeds in from the right), tinted with the
+    /// reference glass's smoky warm top, cool right side and lavender glow
+    /// pooled in the bottom-left corner.
     func roseBackdrop(path: String, windowFrame: CGRect, revision: Int, designSize: CGSize) -> NSImage? {
-        let key = "rose|\(path)|\(windowFrame.minX),\(windowFrame.minY),\(windowFrame.width),\(windowFrame.height)|\(revision)|\(designSize.width)x\(designSize.height)" as NSString
+        let key = "rose2|\(path)|\(windowFrame.minX),\(windowFrame.minY),\(windowFrame.width),\(windowFrame.height)|\(revision)|\(designSize.width)x\(designSize.height)" as NSString
         if let hit = cache.object(forKey: key) { return hit }
         guard let ns = NSImage(contentsOfFile: path) else { return nil }
         var rect = CGRect(origin: .zero, size: ns.size)
@@ -1731,31 +1731,155 @@ final class GlassWallpaperCache {
         let drawW = iw * s, drawH = ih * s
         let offX = (screenW - drawW) / 2
         let offY = (screenH - drawH) / 2
-        // Horizontal position follows the real window; vertically take a
-        // taller slice near the lower two-thirds of the wallpaper.
+        let topY = screenH - windowFrame.maxY
+        let refract: CGFloat = 45          // sample slightly below the window, like glass refraction
         let x0 = (windowFrame.minX - offX) / s
-        let x1 = (windowFrame.maxX - offX) / s
-        let yTop = (screenH * 0.18 - offY) / s
-        let yBottom = (screenH * 0.86 - offY) / s
-        let crop = CGRect(x: x0, y: yTop, width: x1 - x0, height: yBottom - yTop)
-            .intersection(CGRect(x: 0, y: 0, width: iw, height: ih))
-        guard !crop.isNull, crop.width > 2, crop.height > 2 else { return nil }
-        let ciCrop = CGRect(x: crop.minX, y: ih - crop.maxY, width: crop.width, height: crop.height)
-        let input = CIImage(cgImage: cg).cropped(to: ciCrop)
-        let blurred = input.clampedToExtent()
-            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 90.0 / Double(s)])
-            .cropped(to: ciCrop)
-            .applyingFilter("CIColorControls", parameters: [
-                kCIInputSaturationKey: 1.10,
-                kCIInputBrightnessKey: 0.03,
-                kCIInputContrastKey: 1.02
-            ])
-        let outW = designSize.width * 2, outH = designSize.height * 2
-        let sx = outW / ciCrop.width, sy = outH / ciCrop.height
-        let scaled = blurred.transformed(by: CGAffineTransform(scaleX: sx, y: sy)
-            .translatedBy(x: -ciCrop.minX, y: -ciCrop.minY))
-        guard let out = context.createCGImage(scaled, from: CGRect(x: 0, y: 0, width: outW, height: outH)) else { return nil }
-        let result = NSImage(cgImage: out, size: NSSize(width: designSize.width, height: designSize.height))
+        let y0 = (topY + refract - offY) / s
+        let w = windowFrame.width / s
+        let h = windowFrame.height / s
+        // Pad the sampled region so the blur picks up the bright planet glow
+        // just outside the card's right edge.
+        let pad: CGFloat = 80 / s
+        let full = CGRect(x: 0, y: 0, width: iw, height: ih)
+        let expanded = CGRect(x: x0 - pad, y: y0 - pad, width: w + 2 * pad, height: h + 2 * pad).intersection(full)
+        let inner = CGRect(x: x0, y: y0, width: w, height: h).intersection(full)
+        guard !expanded.isNull, expanded.width > 4, expanded.height > 4,
+              !inner.isNull, inner.width > 4, inner.height > 4 else { return nil }
+
+        let eW = Int(expanded.width.rounded(.up)), eH = Int(expanded.height.rounded(.up))
+        let ciExpanded = CGRect(x: expanded.minX, y: ih - expanded.maxY, width: expanded.width, height: expanded.height)
+        let clamped = CIImage(cgImage: cg).cropped(to: ciExpanded).clampedToExtent()
+        let blurred = clamped
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 34.0 / Double(s)])
+            .cropped(to: ciExpanded)
+            .transformed(by: CGAffineTransform(translationX: -ciExpanded.minX, y: -ciExpanded.minY))
+        guard let blurredCG = context.createCGImage(blurred, from: CGRect(x: 0, y: 0, width: eW, height: eH)) else { return nil }
+
+        // Inner crop in CGImage (top-left origin) pixel coordinates.
+        let ix = inner.minX - expanded.minX
+        let iy = inner.minY - expanded.minY
+        let cropRect = CGRect(x: ix, y: iy, width: inner.width, height: inner.height).integral
+        let bounds = CGRect(x: 0, y: 0, width: eW, height: eH)
+        let clippedCrop = cropRect.intersection(bounds)
+        guard !clippedCrop.isNull, let innerCG = blurredCG.cropping(to: clippedCrop) else { return nil }
+
+        let outW = max(2, Int(designSize.width * 2))
+        let outH = max(2, Int(designSize.height * 2))
+        var pixels = [UInt8](repeating: 0, count: outW * outH * 4)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let rendered: CGImage? = pixels.withUnsafeMutableBytes { raw -> CGImage? in
+            guard let ctx = CGContext(data: raw.baseAddress, width: outW, height: outH, bitsPerComponent: 8,
+                                      bytesPerRow: outW * 4, space: colorSpace,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            ctx.interpolationQuality = .high
+            ctx.draw(innerCG, in: CGRect(x: 0, y: 0, width: outW, height: outH))
+            return ctx.makeImage()
+        }
+        guard rendered != nil else { return nil }
+
+        // Tint layers over the live blur (normalized card coordinates; row 0 = top).
+        func apply(_ r: Double, _ g: Double, _ b: Double, _ alpha: Double, cx: Double, cy: Double, rx: Double, ry: Double, power: Double) {
+            pixels.withUnsafeMutableBufferPointer { buf in
+                for y in 0..<outH {
+                    let v = (Double(y) + 0.5) / Double(outH)
+                    let dy = (v - cy) / ry
+                    for x in 0..<outW {
+                        let u = (Double(x) + 0.5) / Double(outW)
+                        let d = ((u - cx) / rx) * ((u - cx) / rx) + dy * dy
+                        guard d < 1 else { continue }
+                        let t = 1 - d.squareRoot()
+                        let a = max(0, min(1, alpha * pow(t, power)))
+                        if a <= 0.001 { continue }
+                        let i = (y * outW + x) * 4
+                        let inv = 1 - a
+                        buf[i] = UInt8(max(0, min(255, (Double(buf[i]) * inv + r * a).rounded())))
+                        buf[i + 1] = UInt8(max(0, min(255, (Double(buf[i + 1]) * inv + g * a).rounded())))
+                        buf[i + 2] = UInt8(max(0, min(255, (Double(buf[i + 2]) * inv + b * a).rounded())))
+                    }
+                }
+            }
+        }
+        // Cool blue right side (top-right corner strongest).
+        apply(40, 54, 82, 0.85, cx: 1.0, cy: 0.0, rx: 0.60, ry: 0.70, power: 0.85)
+        apply(44, 56, 88, 0.58, cx: 1.0, cy: 1.0, rx: 0.56, ry: 0.78, power: 1.05)
+        // Warm smoky top-left.
+        apply(126, 96, 86, 0.48, cx: 0.02, cy: 0.0, rx: 0.60, ry: 0.60, power: 1.15)
+        apply(112, 96, 88, 0.30, cx: 0.50, cy: 0.0, rx: 0.42, ry: 0.36, power: 1.15)
+        // Orange planet highlight bleeding through the top-center.
+        apply(200, 108, 68, 0.42, cx: 0.395, cy: 0.02, rx: 0.135, ry: 0.135, power: 1.4)
+        // Light blue-grey veil along the bottom.
+        apply(112, 112, 132, 0.56, cx: 0.72, cy: 1.0, rx: 0.62, ry: 0.55, power: 1.0)
+        // Violet outer glow bottom-left.
+        apply(116, 124, 210, 0.95, cx: -0.04, cy: 0.64, rx: 0.60, ry: 0.52, power: 0.9)
+        // Vertical lavender sheen climbing the left edge.
+        pixels.withUnsafeMutableBufferPointer { buf in
+            for y in 0..<outH {
+                let v = (Double(y) + 0.5) / Double(outH)
+                let rampV = max(0, min(1, (v - 0.28) / 0.55))
+                let av = pow(rampV, 0.85)
+                if av <= 0.001 { continue }
+                for x in 0..<outW {
+                    let u = (Double(x) + 0.5) / Double(outW)
+                    let rampU = max(0, min(1, 1 - u / 0.70))
+                    let a = max(0, min(1, 0.95 * av * pow(rampU, 1.3)))
+                    if a <= 0.001 { continue }
+                    let i = (y * outW + x) * 4
+                    let inv = 1 - a
+                    buf[i] = UInt8(max(0, min(255, (Double(buf[i]) * inv + 206 * a).rounded())))
+                    buf[i + 1] = UInt8(max(0, min(255, (Double(buf[i + 1]) * inv + 190 * a).rounded())))
+                    buf[i + 2] = UInt8(max(0, min(255, (Double(buf[i + 2]) * inv + 214 * a).rounded())))
+                }
+            }
+        }
+        // Light lavender dome pooled in the bottom-left corner.
+        apply(204, 188, 208, 0.97, cx: 0.0, cy: 1.02, rx: 0.62, ry: 0.62, power: 1.1)
+        apply(205, 180, 190, 0.50, cx: 0.05, cy: 1.02, rx: 0.35, ry: 0.22, power: 1.2)
+
+        // Right-edge refraction band: cool dark at the top corner, warm where
+        // the planet sits, then a deep blue sheen toward the bottom. Only the
+        // thin right rim of the card is visible around the inner panel.
+        let bandVs: [Double] = [0.0, 0.12, 0.22, 0.30, 0.40, 0.50, 0.60, 0.75, 1.0]
+        let bandCols: [(Double, Double, Double)] = [
+            (34, 50, 72), (40, 50, 64), (48, 46, 52), (66, 46, 42), (86, 56, 46),
+            (74, 58, 58), (66, 64, 82), (58, 64, 84), (55, 68, 94)
+        ]
+        let bandAlphas: [Double] = [0.88, 0.78, 0.72, 0.66, 0.55, 0.42, 0.50, 0.55, 0.55]
+        func bandValue(_ x: Double, _ ys: [Double]) -> Double {
+            if x <= bandVs.first! { return ys.first! }
+            if x >= bandVs.last! { return ys.last! }
+            for i in 0..<(bandVs.count - 1) where x <= bandVs[i + 1] {
+                let t = (x - bandVs[i]) / (bandVs[i + 1] - bandVs[i])
+                return ys[i] + (ys[i + 1] - ys[i]) * t
+            }
+            return ys.last!
+        }
+        let bandR = bandCols.map { $0.0 }, bandG = bandCols.map { $0.1 }, bandB = bandCols.map { $0.2 }
+        pixels.withUnsafeMutableBufferPointer { buf in
+            for y in 0..<outH {
+                let v = (Double(y) + 0.5) / Double(outH)
+                var a = bandValue(v, bandAlphas)
+                if a <= 0.001 { continue }
+                let br = bandValue(v, bandR), bg = bandValue(v, bandG), bb = bandValue(v, bandB)
+                for x in 0..<outW {
+                    let u = (Double(x) + 0.5) / Double(outW)
+                    let wU = max(0, min(1, (u - 0.62) / 0.38))
+                    let alpha = a * pow(wU, 0.8)
+                    if alpha <= 0.001 { continue }
+                    let i = (y * outW + x) * 4
+                    let inv = 1 - alpha
+                    buf[i] = UInt8(max(0, min(255, (Double(buf[i]) * inv + br * alpha).rounded())))
+                    buf[i + 1] = UInt8(max(0, min(255, (Double(buf[i + 1]) * inv + bg * alpha).rounded())))
+                    buf[i + 2] = UInt8(max(0, min(255, (Double(buf[i + 2]) * inv + bb * alpha).rounded())))
+                }
+            }
+        }
+
+        let provider = CGDataProvider(data: Data(pixels) as CFData)
+        guard let outCG = CGImage(width: outW, height: outH, bitsPerComponent: 8, bitsPerPixel: 32,
+                                  bytesPerRow: outW * 4, space: colorSpace,
+                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                                  provider: provider!, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
+        let result = NSImage(cgImage: outCG, size: NSSize(width: designSize.width, height: designSize.height))
         cache.setObject(result, forKey: key)
         return result
     }

@@ -63,17 +63,8 @@ struct RoseUserCardWidget: View {
                             .resizable()
                             .interpolation(.high)
                             .frame(width: design.width, height: design.height)
-                        LinearGradient(
-                            stops: [
-                                .init(color: Color(red: 0.59, green: 0.31, blue: 0.25).opacity(0.24), location: 0.0),
-                                .init(color: .clear, location: 0.62)
-                            ],
-                            startPoint: .top, endPoint: .bottom
-                        )
-                        RadialGradient(
-                            colors: [Color(red: 0.59, green: 0.31, blue: 0.25).opacity(0.30), .clear],
-                            center: UnitPoint(x: 0.68, y: 0.18), startRadius: 0, endRadius: 130
-                        )
+                    } else {
+                        RosePalette.card
                     }
                 } else {
                     RosePalette.card
@@ -183,7 +174,11 @@ struct RoseUserCardWidget: View {
         .clipShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 25, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.045), lineWidth: 1.0)
+                .strokeBorder(
+                    LinearGradient(colors: [Color.white.opacity(0.14), Color.white.opacity(0.04)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 1.0
+                )
                 .allowsHitTesting(false)
         )
     }

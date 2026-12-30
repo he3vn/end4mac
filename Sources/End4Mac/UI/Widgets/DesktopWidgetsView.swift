@@ -1453,16 +1453,16 @@ private struct GlassUserCardWidget: View {
         let ink = GlassPalette.ink
         let light = GlassPalette.light
         ZStack(alignment: .topLeading) {
-            // Outer frosted glass: a blurred, slightly brightened crop of the
-            // actual wallpaper behind this window, so the card reads as a
-            // transparent rounded glass container like the reference.
+            // Outer frosted glass: transparent blurred crop of the actual
+            // wallpaper behind this window (blur + saturation lift so the
+            // background colours still read through), like frame_010.
             if state.transparencyEnabled, let path = state.effectiveWallpaperPath, !hostFrame.isEmpty {
                 if let img = glassWallpaperCrop(path: path, windowFrame: hostFrame, revision: state.wallpaperRevision) {
                     Image(nsImage: img)
                         .resizable()
                         .interpolation(.high)
                         .frame(width: 271, height: 215)
-                    Color.white.opacity(0.04)
+                    Color.white.opacity(0.03)
                         .frame(width: 271, height: 215)
                 } else {
                     VisualEffectBlur(material: .hudWindow, blendingMode: .behindWindow)
@@ -1666,15 +1666,15 @@ private final class GlassWallpaperCache {
         let ciCrop = CGRect(x: crop.minX, y: ih - crop.maxY, width: crop.width, height: crop.height)
         let input = CIImage(cgImage: cg).cropped(to: ciCrop)
         // Strong frosted blur (~14pt) with a slight lift, like the reference.
-        let radius = 15.0 / Double(s)
+        let radius = 10.0 / Double(s)
         let clamped = input.clampedToExtent()
         let blurred = clamped
             .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radius])
             .cropped(to: ciCrop)
             .applyingFilter("CIColorControls", parameters: [
-                kCIInputSaturationKey: 1.08,
-                kCIInputBrightnessKey: 0.055,
-                kCIInputContrastKey: 1.03
+                kCIInputSaturationKey: 1.35,
+                kCIInputBrightnessKey: 0.10,
+                kCIInputContrastKey: 1.05
             ])
         let scaleOut = outputSize.width / ciCrop.width
         let scaled = blurred.transformed(by: CGAffineTransform(scaleX: scaleOut, y: scaleOut)

@@ -297,7 +297,7 @@ struct DesktopWidgetPanelView: View {
         case .media: RoseMediaWidget(theme: theme, monitor: monitor)
         case .weather: RoseWeatherWidget(theme: theme, monitor: monitor)
         case .calendar: RoseCalendarWidget(now: now)
-        case .cpu: RoseResourceTileWidget(title: "CPU", value: "\(monitor.cpuPercent)%", icon: "waveform.path")
+        case .cpu: RoseResourceTileWidget(title: "CPU", value: "\(monitor.cpuPercent)%", icon: "waveform.path.ecg")
         case .ram: RoseResourceTileWidget(title: "RAM", value: "\(monitor.ramPercent)%", icon: "memorychip")
         case .battery:
             RoseResourceTileWidget(
@@ -1799,80 +1799,22 @@ final class GlassWallpaperCache {
                 }
             }
         }
-        // Cool blue right side (top-right corner strongest).
-        apply(40, 54, 82, 0.85, cx: 1.0, cy: 0.0, rx: 0.60, ry: 0.70, power: 0.85)
-        apply(44, 56, 88, 0.58, cx: 1.0, cy: 1.0, rx: 0.56, ry: 0.78, power: 1.05)
-        // Warm smoky top-left.
-        apply(126, 96, 86, 0.48, cx: 0.02, cy: 0.0, rx: 0.60, ry: 0.60, power: 1.15)
-        apply(112, 96, 88, 0.30, cx: 0.50, cy: 0.0, rx: 0.42, ry: 0.36, power: 1.15)
-        // Orange planet highlight bleeding through the top-center.
-        apply(200, 108, 68, 0.42, cx: 0.395, cy: 0.02, rx: 0.135, ry: 0.135, power: 1.4)
-        // Light blue-grey veil along the bottom.
-        apply(112, 112, 132, 0.56, cx: 0.72, cy: 1.0, rx: 0.62, ry: 0.55, power: 1.0)
-        // Violet outer glow bottom-left.
-        apply(116, 124, 210, 0.95, cx: -0.04, cy: 0.64, rx: 0.60, ry: 0.52, power: 0.9)
-        // Vertical lavender sheen climbing the left edge.
-        pixels.withUnsafeMutableBufferPointer { buf in
-            for y in 0..<outH {
-                let v = (Double(y) + 0.5) / Double(outH)
-                let rampV = max(0, min(1, (v - 0.28) / 0.55))
-                let av = pow(rampV, 0.85)
-                if av <= 0.001 { continue }
-                for x in 0..<outW {
-                    let u = (Double(x) + 0.5) / Double(outW)
-                    let rampU = max(0, min(1, 1 - u / 0.70))
-                    let a = max(0, min(1, 0.95 * av * pow(rampU, 1.3)))
-                    if a <= 0.001 { continue }
-                    let i = (y * outW + x) * 4
-                    let inv = 1 - a
-                    buf[i] = UInt8(max(0, min(255, (Double(buf[i]) * inv + 206 * a).rounded())))
-                    buf[i + 1] = UInt8(max(0, min(255, (Double(buf[i + 1]) * inv + 190 * a).rounded())))
-                    buf[i + 2] = UInt8(max(0, min(255, (Double(buf[i + 2]) * inv + 214 * a).rounded())))
-                }
-            }
-        }
-        // Light lavender dome pooled in the bottom-left corner.
-        apply(204, 188, 208, 0.97, cx: 0.0, cy: 1.02, rx: 0.62, ry: 0.62, power: 1.1)
-        apply(205, 180, 190, 0.50, cx: 0.05, cy: 1.02, rx: 0.35, ry: 0.22, power: 1.2)
-
-        // Right-edge refraction band: cool dark at the top corner, warm where
-        // the planet sits, then a deep blue sheen toward the bottom. Only the
-        // thin right rim of the card is visible around the inner panel.
-        let bandVs: [Double] = [0.0, 0.12, 0.22, 0.30, 0.40, 0.50, 0.60, 0.75, 1.0]
-        let bandCols: [(Double, Double, Double)] = [
-            (34, 50, 72), (40, 50, 64), (48, 46, 52), (66, 46, 42), (86, 56, 46),
-            (74, 58, 58), (66, 64, 82), (58, 64, 84), (55, 68, 94)
-        ]
-        let bandAlphas: [Double] = [0.88, 0.78, 0.72, 0.66, 0.55, 0.42, 0.50, 0.55, 0.55]
-        func bandValue(_ x: Double, _ ys: [Double]) -> Double {
-            if x <= bandVs.first! { return ys.first! }
-            if x >= bandVs.last! { return ys.last! }
-            for i in 0..<(bandVs.count - 1) where x <= bandVs[i + 1] {
-                let t = (x - bandVs[i]) / (bandVs[i + 1] - bandVs[i])
-                return ys[i] + (ys[i + 1] - ys[i]) * t
-            }
-            return ys.last!
-        }
-        let bandR = bandCols.map { $0.0 }, bandG = bandCols.map { $0.1 }, bandB = bandCols.map { $0.2 }
-        pixels.withUnsafeMutableBufferPointer { buf in
-            for y in 0..<outH {
-                let v = (Double(y) + 0.5) / Double(outH)
-                var a = bandValue(v, bandAlphas)
-                if a <= 0.001 { continue }
-                let br = bandValue(v, bandR), bg = bandValue(v, bandG), bb = bandValue(v, bandB)
-                for x in 0..<outW {
-                    let u = (Double(x) + 0.5) / Double(outW)
-                    let wU = max(0, min(1, (u - 0.62) / 0.38))
-                    let alpha = a * pow(wU, 0.8)
-                    if alpha <= 0.001 { continue }
-                    let i = (y * outW + x) * 4
-                    let inv = 1 - alpha
-                    buf[i] = UInt8(max(0, min(255, (Double(buf[i]) * inv + br * alpha).rounded())))
-                    buf[i + 1] = UInt8(max(0, min(255, (Double(buf[i + 1]) * inv + bg * alpha).rounded())))
-                    buf[i + 2] = UInt8(max(0, min(255, (Double(buf[i + 2]) * inv + bb * alpha).rounded())))
-                }
-            }
-        }
+        // Tint layers fitted to the reference frame_017 outer glass ring over
+        // the live blurred wallpaper: warm smoky top band, lavender pool
+        // bottom-left, blue-grey right/bottom. Each layer is a soft radial
+        // tint blended in normalized card coordinates (row 0 = top).
+        apply(204.4, 180.5, 204.5, 1.171, cx: -0.0665, cy: 0.8663, rx: 1.2068, ry: 1.0149, power: 1.1320)
+        apply(70.1, 55.9, 55.6, 1.817, cx: 0.6686, cy: 0.0380, rx: 1.2027, ry: 0.4533, power: 1.0834)
+        apply(64.2, 70.0, 96.6, 1.799, cx: 0.7772, cy: 0.7760, rx: 0.3344, ry: 0.3288, power: 0.8670)
+        apply(41.1, 45.8, 64.0, 2.015, cx: 1.0221, cy: -0.2513, rx: 0.3975, ry: 0.6337, power: 0.8744)
+        apply(171.6, 91.1, 47.4, 0.673, cx: 0.3243, cy: 0.2853, rx: 0.5140, ry: 0.2240, power: 1.4344)
+        apply(153.9, 167.8, 253.9, 0.586, cx: 0.0539, cy: 0.6003, rx: 1.0136, ry: 0.3132, power: 1.9501)
+        apply(41.7, 52.0, 57.6, 1.393, cx: 0.7336, cy: -0.0430, rx: 0.2777, ry: 0.3457, power: 1.1533)
+        apply(192.5, 187.9, 198.2, 1.501, cx: 0.0632, cy: 1.1788, rx: 0.5200, ry: 0.5448, power: 2.2805)
+        apply(30.3, 49.0, 33.5, 1.260, cx: -0.1322, cy: -0.0444, rx: 0.3835, ry: 0.6800, power: 2.0358)
+        apply(92.4, 46.7, 42.8, 0.513, cx: 1.0295, cy: 0.4320, rx: 0.5644, ry: 0.3404, power: 0.9709)
+        apply(67.0, 78.9, 99.0, 1.540, cx: 0.7336, cy: 1.1189, rx: 0.3650, ry: 0.5163, power: 1.8436)
+        apply(42.1, 62.6, 84.3, 1.158, cx: 1.0590, cy: -0.0799, rx: 0.6504, ry: 0.2711, power: 1.6067)
 
         let provider = CGDataProvider(data: Data(pixels) as CFData)
         guard let outCG = CGImage(width: outW, height: outH, bitsPerComponent: 8, bitsPerPixel: 32,

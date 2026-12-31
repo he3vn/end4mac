@@ -73,10 +73,10 @@ struct RoseUserCardWidget: View {
             .frame(width: design.width, height: design.height)
 
             // Inset maroon panel.
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .fill(RosePalette.card)
-                .frame(width: 238, height: 147)
-                .offset(x: 17, y: 80)
+                .frame(width: 239, height: 152)
+                .offset(x: 19, y: 75.5)
 
             // Avatar near the name (avatar/33.jpg)
             ZStack {
@@ -238,14 +238,14 @@ struct RoseMediaWidget: View {
             .frame(width: 120, alignment: .leading)
             .offset(x: 135.5, y: 12.5)
 
-            HStack(spacing: 2) {
+            HStack(spacing: 3) {
                 Button {
                     monitor.mediaShuffle()
                 } label: {
                     Image(systemName: "square.and.pencil")
-                        .font(.system(size: 13.5, weight: .regular))
+                        .font(.system(size: 14.0, weight: .regular))
                         .foregroundStyle(ink.opacity(0.72))
-                        .frame(width: 34, height: 44)
+                        .frame(width: 34, height: 50)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -257,13 +257,13 @@ struct RoseMediaWidget: View {
                     ZStack {
                         RosetteShape(lobes: 8, amplitude: 0.085)
                             .fill(light)
-                            .frame(width: 45, height: 45)
+                            .frame(width: 50, height: 50)
                         Image(systemName: monitor.isMediaPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 15, weight: .bold))
+                        .font(.system(size: 16.5, weight: .bold))
                             .foregroundStyle(RosePalette.darkInk)
-                            .offset(x: monitor.isMediaPlaying ? 0 : 1.2)
+                            .offset(x: monitor.isMediaPlaying ? 0 : 1.4)
                     }
-                    .frame(width: 45, height: 44)
+                    .frame(width: 50, height: 50)
                     .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -273,24 +273,24 @@ struct RoseMediaWidget: View {
                     monitor.mediaNext()
                 } label: {
                     Image(systemName: "forward.end.fill")
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(.system(size: 13.0, weight: .semibold))
                         .foregroundStyle(ink.opacity(0.76))
-                        .frame(width: 34, height: 44)
+                        .frame(width: 34, height: 50)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Next")
             }
-            .frame(width: 122, height: 44)
+            .frame(width: 124, height: 50)
             .background(
                 Capsule()
-                    .fill(Color.white.opacity(0.035))
-                    .frame(width: 126, height: 43)
+                    .fill(Color.white.opacity(0.04))
+                    .frame(width: 128, height: 46)
             )
-            .offset(x: 279.5, y: 62.5)
+            .offset(x: 274, y: 63.5)
         }
         .frame(width: 420, height: 120, alignment: .topLeading)
-        .roseCard(cornerRadius: 23)
+        .roseCard(cornerRadius: 26)
     }
 }
 
@@ -340,7 +340,7 @@ struct RoseResourceTileWidget: View {
                     }
                 } else {
                     Image(systemName: icon)
-                        .font(.system(size: icon == "memorychip" ? 13.2 : 12.4, weight: .bold))
+                        .font(.system(size: icon == "memorychip" ? 13.2 : (icon == "waveform.path.ecg" ? 13.6 : 12.4), weight: .bold))
                         .foregroundStyle(RosePalette.darkInk)
                 }
             }
@@ -354,7 +354,7 @@ struct RoseResourceTileWidget: View {
                 .offset(x: 14, y: 87.5)
         }
         .frame(width: 131, height: 120, alignment: .topLeading)
-        .roseCard(fill, cornerRadius: 23)
+        .roseCard(fill, cornerRadius: 29)
     }
 }
 
@@ -383,7 +383,7 @@ struct RoseCalendarWidget: View {
         let days = weekDays
         let today = cal.startOfDay(for: now)
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .fill(RosePalette.card)
                 .frame(width: 275, height: 118)
 
@@ -462,7 +462,7 @@ struct RoseWorldClockWidget: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
                 .fill(RosePalette.card)
                 .frame(width: 275, height: 251)
 
@@ -592,7 +592,7 @@ struct RoseBigClockWidget: View {
                 .padding(.top, 12)
             Text(Self.dateFormatter.string(from: now))
                 .font(GlassFont.rubik(19.4, .regular))
-                .foregroundStyle(Color(red: 0.90, green: 0.84, blue: 0.82).opacity(0.84))
+                .foregroundStyle(Color(red: 0.90, green: 0.84, blue: 0.82).opacity(0.76))
                 .lineLimit(1)
                 .fixedSize()
                 .frame(width: 125, alignment: .center)
@@ -636,11 +636,11 @@ struct RoseImageConverterWidget: View {
         let ink = RosePalette.ink
         let light = RosePalette.light
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .fill(RosePalette.card)
                 .frame(width: 275, height: 251)
 
-            GlassLabel("PNG · JPG · WEBP · AVIF · BMP · PDF · TIFF", size: 11.6, weight: .regular, scale: 0.90, color: light.opacity(0.50))
+            GlassLabel("PNG · JPG · WEBP · AVIF · BMP · PDF · TIFF", size: 11.3, weight: .regular, scale: 0.90, color: light.opacity(0.44))
                 .frame(width: 245, alignment: .center)
                 .offset(x: 15, y: 19)
 
@@ -689,7 +689,7 @@ struct RoseImageConverterWidget: View {
             } label: {
                 HStack(spacing: 0) {
                     Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 16.5, weight: .regular))
+                    .font(.system(size: 16.5, weight: .regular))
                         .frame(width: 18, height: 18)
                     Text(format.rawValue)
                         .font(GlassFont.rubik(14.4, .semibold))
@@ -809,7 +809,7 @@ struct RoseWeatherWidget: View {
     var body: some View {
         let ink = RosePalette.ink
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 23, style: .continuous)
+            RoundedRectangle(cornerRadius: 25, style: .continuous)
                 .fill(RosePalette.card)
                 .frame(width: 275, height: 119)
 
@@ -826,22 +826,22 @@ struct RoseWeatherWidget: View {
                 .offset(x: 15, y: 54.5)
 
             ZStack {
-                RosetteShape(lobes: 8, amplitude: 0.085)
+                RosetteShape(lobes: 13, amplitude: 0.042)
                     .fill(RosePalette.light)
                     .frame(width: 41, height: 41)
                 Image(systemName: monitor.weatherSymbolName)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 15.5, weight: .semibold))
                     .foregroundStyle(RosePalette.darkInk)
             }
             .frame(width: 41, height: 41)
             .offset(x: 217.5, y: 12.5)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 stat("humidity.fill", monitor.hasWeather ? "\(monitor.humidity)%" : "--")
                 stat("cloud.fill", monitor.hasWeather ? "\(monitor.cloudCover)%" : "--")
                 stat("wind", monitor.hasWeather ? String(format: "%.2f m/s", monitor.windSpeed) : "--")
             }
-            .offset(x: 15, y: 79)
+            .offset(x: 15, y: 78)
         }
         .frame(width: 275, height: 119, alignment: .topLeading)
     }
@@ -849,13 +849,13 @@ struct RoseWeatherWidget: View {
     private var light: Color { RosePalette.light }
 
     private func stat(_ icon: String, _ text: String) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 4.5) {
             Image(systemName: icon)
-                .font(.system(size: 7.2, weight: .semibold))
+                    .font(.system(size: 8.8, weight: .semibold))
             Text(text)
-                .font(GlassFont.rubik(9.3, .regular))
+                .font(GlassFont.rubik(11.4, .regular))
         }
-        .foregroundStyle(RosePalette.light.opacity(0.40))
+        .foregroundStyle(RosePalette.light.opacity(0.46))
         .lineLimit(1)
         .fixedSize()
     }
@@ -884,7 +884,7 @@ struct RoseAvatarWidget: View {
                     .clipShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
             } else {
                 Image(systemName: "person.crop.square.fill")
-                    .font(.system(size: 42))
+                .font(.system(size: 42))
                     .foregroundStyle(RosePalette.ink.opacity(0.8))
             }
         }
